@@ -1,0 +1,38 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.4.11620.152 stable
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ERS Boosttimer", "ERS Boosttimer\ERS Boosttimer.csproj", "{74457202-41FF-4204-B3D8-F65015A16904}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoCManager", "SoCManager\SoCManager.csproj", "{248CFDC8-7949-46D1-AC7F-F55F25C54C28}"
+EndProject
+Project("{D954291E-2A0B-460D-934E-DC6B0785DB48}") = "SharedClasses", "SharedClasses\SharedClasses.shproj", "{CDA943C9-5844-4339-9BF9-82C874261660}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{74457202-41FF-4204-B3D8-F65015A16904}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{74457202-41FF-4204-B3D8-F65015A16904}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{74457202-41FF-4204-B3D8-F65015A16904}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{74457202-41FF-4204-B3D8-F65015A16904}.Release|Any CPU.Build.0 = Release|Any CPU
+		{248CFDC8-7949-46D1-AC7F-F55F25C54C28}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{248CFDC8-7949-46D1-AC7F-F55F25C54C28}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{248CFDC8-7949-46D1-AC7F-F55F25C54C28}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{248CFDC8-7949-46D1-AC7F-F55F25C54C28}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {E70DB3B3-CAB3-4916-A801-E7391D0B02FA}
+	EndGlobalSection
+	GlobalSection(SharedMSBuildProjectFiles) = preSolution
+		SharedClasses\SharedClasses.projitems*{248cfdc8-7949-46d1-ac7f-f55f25c54c28}*SharedItemsImports = 4
+		SharedClasses\SharedClasses.projitems*{74457202-41ff-4204-b3d8-f65015a16904}*SharedItemsImports = 4
+		SharedClasses\SharedClasses.projitems*{cda943c9-5844-4339-9bf9-82c874261660}*SharedItemsImports = 13
+	EndGlobalSection
+EndGlobal

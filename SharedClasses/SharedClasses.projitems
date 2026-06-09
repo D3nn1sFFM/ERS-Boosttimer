@@ -1,0 +1,17 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <MSBuildAllProjects Condition="'$(MSBuildVersion)' == '' Or '$(MSBuildVersion)' &lt; '16.0'">$(MSBuildAllProjects);$(MSBuildThisFileFullPath)</MSBuildAllProjects>
+    <HasSharedItems>true</HasSharedItems>
+    <SharedGUID>cda943c9-5844-4339-9bf9-82c874261660</SharedGUID>
+  </PropertyGroup>
+  <PropertyGroup Label="Configuration">
+    <Import_RootNamespace>SharedClasses</Import_RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)BoostZone.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)TrackData.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Straight.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)KeyboardSender.cs" />
+  </ItemGroup>
+</Project>
