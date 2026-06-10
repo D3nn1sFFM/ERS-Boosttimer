@@ -5,7 +5,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 
 namespace SoCManager
 {
@@ -48,7 +50,7 @@ namespace SoCManager
     // Tracker für den tatsächlichen Verbrauch in der aktuellen Runde
     private double verbrauchInAktuellerRunde = 0;
 
-    private double gesamtLaengeErlaubterGeraden = 0;
+    private double gesamtGewichtErlaubterGeraden = 0;
 
     private double verbrauchAufAktuellerGerade = 0;
     private double letzteGeradenID = -1; // Nutzt StartMeter zur Identifikation
@@ -57,6 +59,11 @@ namespace SoCManager
 
     private int aktuellesInGameMapping = 1; // 1 = Aus, 2 = Boost (Wir nehmen an, das Auto startet in Map 1)
     private bool tasteWirdGeradeGedrückt = false;
+
+    private bool letzterBefehlWarBoost = false;
+
+    private double boostbudget = 0;
+    private double straightweight = 1.3;
 
     // Virtual Key Codes (Beispiel: 0x26 = Pfeiltaste HOCH, 0x28 = Pfeiltaste RUNTER)
     // Du kannst hier jeden Windows-VK-Code einsetzen, den du in rF2 belegst
@@ -111,6 +118,7 @@ namespace SoCManager
           learning = false;
           erkannteGeraden = new List<Straight>();
           boosting = false;
+          verbrauchInAktuellerRunde = 0;
           return;
         }
         else
@@ -126,7 +134,7 @@ namespace SoCManager
         currentLap = (int)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.CompletedLaps");
         trackName = (string)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.TrackId"); // Eindeutiger Streckenname
 
-        double chargeFraction = (double)pluginManager.GetPropertyValue("DataCorePlugin.GameRawData.CurrentPlayerTelemetry.mBatteryChargeFraction");
+        double chargeFraction = Math.Round((double)pluginManager.GetPropertyValue("DataCorePlugin.GameRawData.CurrentPlayerTelemetry.mBatteryChargeFraction"),4);
 
         CheckInitialization(chargeFraction);
        
@@ -154,26 +162,20 @@ namespace SoCManager
       pluginManager.AttachDelegate("rF2 ERS Charged", typeof(SoCManager), () => geladenRunde);
       pluginManager.AttachDelegate("rF2 ERS boosting", typeof(SoCManager), () => boosting);
       pluginManager.AttachDelegate("rF2 ERS learning", typeof(SoCManager), () => learning);
+      pluginManager.AttachDelegate("rF2 ERS boost budget", typeof(SoCManager), () => boostbudget);
     }
 
-    private async Task TriggerMappingWechsel(ushort taste, int zielMapping)
+    private void TriggerMappingWechsel(Keys key, bool wirdBoostGesendet)
     {
-      tasteWirdGeradeGedrückt = true;
+      letzterBefehlWarBoost = wirdBoostGesendet;
 
       try
       {
-        // Drückt die Taste für 50 Millisekunden (reicht für rF2 locker aus)
-        await KeyboardSender.PressKey(taste, 50);
-
-        // Nach erfolgreichem Druck aktualisieren wir unseren internen Zustand
-        aktuellesInGameMapping = zielMapping;
+        InputManagerCS.Keyboard.KeyDown(key);
+        Thread.Sleep(50); // Hier drin völlig harmlos, da im Hintergrund!
+        InputManagerCS.Keyboard.KeyUp(key);
       }
       catch { }
-      finally
-      {
-        // Gibt die Steuerung für den nächsten Befehl wieder frei
-        tasteWirdGeradeGedrückt = false;
-      }
     }
 
     private void CheckInitialization(double chargeFraction)
@@ -218,14 +220,14 @@ namespace SoCManager
           lernPhase = true;  // Keine Daten -> Wir müssen lernen
         }
 
-        gesamtLaengeErlaubterGeraden = 0;
+        gesamtGewichtErlaubterGeraden = 0;
         foreach (var g in sortierteGeraden)
         {
           if ((socMode == 1 && g.Order == 1) ||
               (socMode == 2 && (g.Order == 1 || g.Order == 2)) ||
               (socMode == 3 && (g.Order == 1 || g.Order == 2 || g.Order == 3)))
           {
-            gesamtLaengeErlaubterGeraden += g.Length;
+            gesamtGewichtErlaubterGeraden += Math.Pow(g.Length, straightweight);
           }
         }
 
@@ -237,7 +239,7 @@ namespace SoCManager
     {
       if (currentLap > lastLap)
       {
-
+        verbrauchInAktuellerRunde = 0;
         outLapIgnored = true;
 
         // ---- NEU: BUDGET BERECHNUNG FÜR DIE NÄCHSTE RUNDE ----
@@ -316,6 +318,18 @@ namespace SoCManager
             sortierteGeraden[i].Order = i + 1;
           }
           lernPhase = false;
+        }
+
+        // ---- NEU: GERADEN-LÄNGE BEI JEDEM RUNDENWECHSEL AKTUALISIEREN ----
+        gesamtGewichtErlaubterGeraden = 0;
+        foreach (var g in sortierteGeraden)
+        {
+          if ((socMode == 1 && (g.Order == 1 || g.Order == 2)) ||
+              (socMode == 2 && (g.Order == 1 || g.Order == 2 || g.Order == 3)) ||
+              (socMode == 3))
+          {
+            gesamtGewichtErlaubterGeraden += Math.Pow(g.Length, straightweight);
+          }
         }
 
         // Reset der Rundenstatistiken für die neue Runde
@@ -437,17 +451,31 @@ namespace SoCManager
                 // Hotlap ignoriert das Budget komplett
                 darfBoosten = true;
               }
-              else if (gesamtLaengeErlaubterGeraden > 0)
+              else if (gesamtGewichtErlaubterGeraden > 0)
               {
-                // ---- DYNAMISCHE BUDGET-GEWICHTUNG ----
-                double laengenAnteil = g.Length / gesamtLaengeErlaubterGeraden;
+                // ---- NEU: EXPONENTIELLE BUDGET-GEWICHTUNG ----
+                double individuellesGewicht = Math.Pow(g.Length, straightweight);
+                double laengenAnteil = individuellesGewicht / gesamtGewichtErlaubterGeraden;
+
                 double maximalesBudgetFuerDieseGerade = aktuellesRundenBudget * laengenAnteil;
 
-                // Der eigentliche Core-Trigger:
-                if (verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade && verbrauchInAktuellerRunde < aktuellesRundenBudget)
+                bool istStartZielGerade = g.StartMeter > g.EndMeter;
+
+                if (istStartZielGerade)
                 {
-                  darfBoosten = true;
+                  // SONDERREGEL FÜR START/ZIEL: 
+                  // Wir ignorieren das Rundenbudget, da es beim Überqueren der Linie auf 0 springt.
+                  // Wir boosten stur so lange, bis das exklusive Budget dieser einen Gerade aufgebraucht ist!
+                  if (verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade)
+                    darfBoosten = true;
                 }
+                else
+                {
+                  // Der eigentliche Core-Trigger:
+                  if (verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade && verbrauchInAktuellerRunde < aktuellesRundenBudget)
+                    darfBoosten = true;
+                }
+                boostbudget = maximalesBudgetFuerDieseGerade - verbrauchAufAktuellerGerade; // NEU: Zeigt das verbleibende Budget für diese Gerade an
               }
 
               break; // Gerade identifiziert -> Schleife sofort beenden
@@ -458,22 +486,20 @@ namespace SoCManager
 
       // ---- NEU: ZUWEISUNG ERST HIER AM ENDE FÜR ALLE FRAMES ----
       boosting = darfBoosten;
-      bool sollElektroBoostFeuern = darfBoosten && (pedalPosition >= 0.99);
+      bool sollElektroBoostFeuern = darfBoosten && (pedalPosition >= 99);
 
-      if (!tasteWirdGeradeGedrückt)
+
+      if (sollElektroBoostFeuern && !letzterBefehlWarBoost)
       {
-        if (sollElektroBoostFeuern && aktuellesInGameMapping == 1)
-        {
-          // Wir müssen von Map 1 auf Map 2 hochschalten
-          _ = TriggerMappingWechsel(KEY_MAP_UP, 2);
-        }
-        else if (!sollElektroBoostFeuern && aktuellesInGameMapping == 2)
-        {
-          // Wir müssen von Map 2 zurück auf Map 1 runterschalten
-          _ = TriggerMappingWechsel(KEY_MAP_DOWN, 1);
-        }
+        // Wir müssen von Map 1 auf Map 2 hochschalten
+        TriggerMappingWechsel(Keys.F10,true);
       }
-
+      else if (!sollElektroBoostFeuern && letzterBefehlWarBoost)
+      {
+        // Wir müssen von Map 2 zurück auf Map 1 runterschalten
+        TriggerMappingWechsel(Keys.F11, false);
+      }
+      
 
       if (!boosting)
       {
