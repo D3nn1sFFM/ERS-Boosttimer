@@ -8,5 +8,8 @@ namespace SharedClasses
   {
     public string TrackName { get; set; }
     public List<Straight> Straights { get; set; }
+
+    // NEU: Hierdrin speichern wir die Rekuperationswerte der letzten Runden ab
+    public List<double> SavedHistory { get; set; } = new List<double>();
   }
 }
