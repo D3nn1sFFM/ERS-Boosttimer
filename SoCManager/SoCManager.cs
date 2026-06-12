@@ -13,8 +13,8 @@ namespace SoCManager
 {
   public class SoCManager : IPlugin, IDataPlugin
   {
-    private int socMode = 2; // 0=OFF,1=75%,2=50%,3=25%,4=Hotlap
-                             // 1. STATISCHE VARIABLEN DEFINIEREN (behalten ihren Wert zwischen den Frames)
+    private int socMode = 2; // 0=OFF, 1=CHARGE (80%), 2=Balanced (100%), 3=Hotlap (No Limit)
+
     static double batterieVorher = 4000000; // Startwert (voll in Joule)
     private double geladenRunde = 0;
     private double entladenRunde = 0;
@@ -57,19 +57,15 @@ namespace SoCManager
 
     private readonly DataLoader dataLoader = new DataLoader();
 
-    private int aktuellesInGameMapping = 1; // 1 = Aus, 2 = Boost (Wir nehmen an, das Auto startet in Map 1)
+    private int aktuellesInGameMapping = 1; // 1 = Aus, 2 = Boost
     private bool tasteWirdGeradeGedrückt = false;
 
     private bool letzterBefehlWarBoost = false;
 
     private double boostbudget = 0;
-    private double straightweight = 1.3;
+    private double straightweight = 1.5; // Optimiert auf Exponent 1.5 für progressive Verteilung
 
-    // Virtual Key Codes (Beispiel: 0x26 = Pfeiltaste HOCH, 0x28 = Pfeiltaste RUNTER)
-    // Du kannst hier jeden Windows-VK-Code einsetzen, den du in rF2 belegst
-    private const ushort KEY_MAP_UP = 0x26;
-    private const ushort KEY_MAP_DOWN = 0x28;
-
+    private double gespartesBudgetInDieserRunde = 0;
     public PluginManager PluginManager { get; set; }
 
     public void DataUpdate(PluginManager pluginManager, ref GameData data)
@@ -83,7 +79,7 @@ namespace SoCManager
 
         if (inPit == 1)
         {
-          // ---- NEU: SPEICHERN BEIM EINFAHREN IN DIE BOX ----
+          // SPEICHERN BEIM EINFAHREN IN DIE BOX ----
           // Wir speichern nur, wenn das Plugin bereits initialisiert war, um Überschreiben beim Connecten zu verhindern
           if (initialized && (!lernPhase || (lernPhase && erkannteGeraden.Count > 0)))
           {
@@ -91,11 +87,6 @@ namespace SoCManager
             {
               // Falls wir in der ersten fliegenden Runde waren, jetzt die Geraden sortieren
               sortierteGeraden = erkannteGeraden.OrderByDescending(g => g.Length).ToList();
-
-              for (int i = 0; i < sortierteGeraden.Count; i++)
-              {
-                sortierteGeraden[i].Order = i + 1;
-              }
               lernPhase = false;
             }
 
@@ -119,6 +110,7 @@ namespace SoCManager
           erkannteGeraden = new List<Straight>();
           boosting = false;
           verbrauchInAktuellerRunde = 0;
+          gespartesBudgetInDieserRunde = 0;
           return;
         }
         else
@@ -180,7 +172,6 @@ namespace SoCManager
 
     private void CheckInitialization(double chargeFraction)
     {
-      // 3. AUTOMATISCHES LADEN BEIM ERSTEN START (AUS DER BOX)
       if (!initialized)
       {
         lastLap = currentLap;
@@ -188,8 +179,7 @@ namespace SoCManager
 
         speicherPfad = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "data");
         sichererDateiname = string.Join("_", trackName.Split(Path.GetInvalidFileNameChars())) + ".json";
-        // Versuchen, gespeicherte Daten für diese Strecke aus SimHub zu lesen
-        // Wir nutzen den Streckennamen als Schlüssel für die Datei
+
         var loadedTrackData = dataLoader.LoadData<TrackData>(speicherPfad, sichererDateiname);
 
         if (loadedTrackData != null)
@@ -197,39 +187,29 @@ namespace SoCManager
           this.trackData = loadedTrackData;
           sortierteGeraden = loadedTrackData.Straights;
           erkannteGeraden = loadedTrackData.Straights;
-          lernPhase = false; // Strecke bekannt -> Direkt in den Einsatzmodus
+          lernPhase = false;
 
           rekuperationsHistorie.Clear();
           if (loadedTrackData.SavedHistory != null)
           {
             foreach (var wert in loadedTrackData.SavedHistory)
-            {
               rekuperationsHistorie.Enqueue(wert);
-            }
 
             if (rekuperationsHistorie.Count > 0)
-            {
               aktuellesRundenBudget = rekuperationsHistorie.Average();
-            }
           }
         }
         else
         {
           sortierteGeraden = new List<Straight>();
           erkannteGeraden = new List<Straight>();
-          lernPhase = true;  // Keine Daten -> Wir müssen lernen
+          lernPhase = true;
         }
 
+        // Radikale Vereinfachung: Alle Geraden fließen gewichtet ein
         gesamtGewichtErlaubterGeraden = 0;
         foreach (var g in sortierteGeraden)
-        {
-          if ((socMode == 1 && g.Order == 1) ||
-              (socMode == 2 && (g.Order == 1 || g.Order == 2)) ||
-              (socMode == 3 && (g.Order == 1 || g.Order == 2 || g.Order == 3)))
-          {
-            gesamtGewichtErlaubterGeraden += Math.Pow(g.Length, straightweight);
-          }
-        }
+          gesamtGewichtErlaubterGeraden += Math.Pow(g.Length, straightweight);
 
         initialized = true;
       }
@@ -240,43 +220,32 @@ namespace SoCManager
       if (currentLap > lastLap)
       {
         verbrauchInAktuellerRunde = 0;
+        gespartesBudgetInDieserRunde = 0; // Jede Runde startet frisch ohne Altlasten
         outLapIgnored = true;
 
-        // ---- NEU: BUDGET BERECHNUNG FÜR DIE NÄCHSTE RUNDE ----
         if (currentLap > 1 && geladenRunde > 0)
         {
           rekuperationsHistorie.Enqueue(geladenRunde);
 
-          // Wenn mehr als 5 Runden in der Liste sind, die älteste entfernen
           if (rekuperationsHistorie.Count > 5)
-          {
             rekuperationsHistorie.Dequeue();
-          }
 
-          // Durchschnitt der letzten max. 5 Runden berechnen
           aktuellesRundenBudget = rekuperationsHistorie.Average();
         }
         else if (aktuellesRundenBudget == 0)
         {
-          // Fallback für die allererste fliegende Runde (z.B. pauschal 20% erlaubter Verbrauch)
-          aktuellesRundenBudget = 20.0;
+          aktuellesRundenBudget = 20.0; // Fallback fliegende Runde 1
         }
 
         if (lernPhase && currentLap > 1 && erkannteGeraden.Count > 0)
         {
           double trackLength = data.NewData.TrackLength;
 
-          // Wir suchen nach den Teilstücken an der Start/Ziel-Linie
-          // Ein Teilstück am Ende der Runde endet sehr nah an der Streckenlänge (Toleranz: 15 Meter)
           var zielEndStueck = erkannteGeraden.FirstOrDefault(g => (trackLength - g.EndMeter) < 15);
-          // Ein Teilstück am Anfang der Runde startet sehr nah bei 0 (Toleranz: 15 Meter)
           var zielStartStueck = erkannteGeraden.FirstOrDefault(g => g.StartMeter < 15);
-
-          
 
           if (zielEndStueck != null && zielStartStueck != null && zielEndStueck != zielStartStueck)
           {
-            // Wir erschaffen die kombinierte Start/Ziel-Gerade!
             Straight startZielGerade = new Straight()
             {
               StartMeter = zielEndStueck.StartMeter,
@@ -284,60 +253,24 @@ namespace SoCManager
               Length = zielEndStueck.Length + zielStartStueck.Length
             };
 
-            // Die beiden "halben" Geraden aus der Liste löschen
             erkannteGeraden.Remove(zielEndStueck);
             erkannteGeraden.Remove(zielStartStueck);
-
-            // Die neue, kombinierte Gerade hinzufügen
             erkannteGeraden.Add(startZielGerade);
           }
 
           sortierteGeraden = erkannteGeraden.OrderByDescending(g => g.Length).ToList();
-
-          for (int i = 0; i < sortierteGeraden.Count; i++)
-          {
-            // Wir weisen hier basierend auf der gemessenen Länge Kategorien zu
-            if (sortierteGeraden[i].Length >= 600)
-            {
-              sortierteGeraden[i].Order = 1; // Super-Lang (Top-Priorität)
-            }
-            else if (sortierteGeraden[i].Length >= 300)
-            {
-              sortierteGeraden[i].Order = 2; // Mittel
-            }
-            else if (sortierteGeraden[i].Length >= 100)
-            {
-              sortierteGeraden[i].Order = 3; // Kurz
-            }
-            else
-            {
-              sortierteGeraden[i].Order = 4; // Mikro-Gerade
-            }
-
-            // Fallback für dein bestehendes "Order"-Feld, falls benötigt
-            sortierteGeraden[i].Order = i + 1;
-          }
           lernPhase = false;
         }
 
-        // ---- NEU: GERADEN-LÄNGE BEI JEDEM RUNDENWECHSEL AKTUALISIEREN ----
+        // Rundenwechsel: Gesamtgewicht aller bekannten Geraden stur neu berechnen
         gesamtGewichtErlaubterGeraden = 0;
         foreach (var g in sortierteGeraden)
-        {
-          if ((socMode == 1 && (g.Order == 1 || g.Order == 2)) ||
-              (socMode == 2 && (g.Order == 1 || g.Order == 2 || g.Order == 3)) ||
-              (socMode == 3))
-          {
-            gesamtGewichtErlaubterGeraden += Math.Pow(g.Length, straightweight);
-          }
-        }
+          gesamtGewichtErlaubterGeraden += Math.Pow(g.Length, straightweight);
 
-        // Reset der Rundenstatistiken für die neue Runde
         geladenRunde = 0;
         entladenRunde = 0;
         lastLap = currentLap;
         batterieVorher = chargeFraction;
-
       }
     }
 
@@ -348,17 +281,13 @@ namespace SoCManager
       {
         double verbrauchInDiesemFrame = Math.Abs(diffEnergie) * 100;
         entladenRunde += verbrauchInDiesemFrame;
-        verbrauchInAktuellerRunde += verbrauchInDiesemFrame; // NEU: Für das dynamische Budget
-
-        // NEU: Zählt den Verbrauch spezifisch für die aktuelle Gerade hoch
+        verbrauchInAktuellerRunde += verbrauchInDiesemFrame;
         verbrauchAufAktuellerGerade += verbrauchInDiesemFrame;
       }
       else if (diffEnergie > 0)
-      {
         geladenRunde += diffEnergie * 100;
-      }
-      batterieVorher = chargeFraction;
 
+      batterieVorher = chargeFraction;
     }
 
     private void LearnPhase(int inPit, GameData data)
@@ -381,9 +310,7 @@ namespace SoCManager
 
           // Korrektur für den Fall, dass die Gerade über Start/Ziel geht (negativer Wert)
           if (length < 0 && data.NewData.TrackLength > 0)
-          {
             length = (data.NewData.TrackLength - geradeStartPos) + currentPosition;
-          }
 
           if (length > 50) // Nur Abschnitte über 50 Meter abspeichern
           {
@@ -406,104 +333,131 @@ namespace SoCManager
     {
       bool darfBoosten = false;
 
-      if (!lernPhase)
+      // Verbrauchsmessung des aktuellen Frames vorbereiten
+      double verbrauchLetzterFrame = 0;
+      double verbrauchInDiesemFrame = Math.Max(0, verbrauchAufAktuellerGerade - verbrauchLetzterFrame);
+      verbrauchLetzterFrame = verbrauchAufAktuellerGerade;
+
+      double letztesMaximalesBudget = 0;
+
+      // OPTIMIERUNG 1: Sofortiger Abbruch, wenn kein Vollgas anliegt (schützt SimHub vor Freezes/Verzögerungen)
+      if (!lernPhase && pedalPosition >= 0.99 && socMode > 0)
       {
         foreach (var g in sortierteGeraden)
         {
           bool autoIstAufGerade = false;
 
-          // FALL A: Normale Gerade
           if (g.StartMeter <= g.EndMeter)
           {
             if (currentPosition >= g.StartMeter && currentPosition <= g.EndMeter)
-            {
               autoIstAufGerade = true;
-            }
           }
-          // FALL B: Kombinierte Start/Ziel-Gerade
           else
           {
             if (currentPosition >= g.StartMeter || currentPosition <= g.EndMeter)
-            {
               autoIstAufGerade = true;
-            }
           }
 
-          // Wenn das Auto räumlich auf der aktuellen Gerade ist
           if (autoIstAufGerade)
           {
-            // Reset des Zählers, sobald du auf eine NEUE Gerade fährst
+            // WECHSEL AUF EINE NEUE GERADE
             if (letzteGeradenID != g.StartMeter)
             {
+              // BUDGET-ROLL-OVER: Wenn wir weniger verbraucht haben als erlaubt, nehmen wir das Gesparte mit
+              if (letzteGeradenID != -1 && verbrauchAufAktuellerGerade < letztesMaximalesBudget)
+              {
+                double ersparnis = letztesMaximalesBudget - verbrauchAufAktuellerGerade;
+                gespartesBudgetInDieserRunde += ersparnis;
+              }
+
               verbrauchAufAktuellerGerade = 0;
+              verbrauchInDiesemFrame = 0;
+              verbrauchLetzterFrame = 0;
               letzteGeradenID = g.StartMeter;
             }
 
-            bool modusErlaubtGerade = false;
-            if (socMode == 1 && (g.Order == 1 || g.Order == 2)) modusErlaubtGerade = true;
-            if (socMode == 2 && (g.Order == 1 || g.Order == 2 || g.Order == 3)) modusErlaubtGerade = true;
-            if (socMode == 3) modusErlaubtGerade = true; // Hotlap
-
-            if (modusErlaubtGerade)
+            if (socMode > 0)
             {
-              if (socMode == 3)
+              double temporaeresRundenBudget = aktuellesRundenBudget;
+              double chargeFaktor = 1.0;
+              if (socMode == 3) // Hotlap ignoriert Budgetierungen komplett
               {
-                // Hotlap ignoriert das Budget komplett
-                darfBoosten = true;
+                // Erwartete Rekuperation aus der Historie holen (Fallback 20%, falls Historie leer)
+                double erwarteteRekuperation = (rekuperationsHistorie.Count > 0) ? rekuperationsHistorie.Average() : 20.0;
+
+                // Gesamtbudget = Aktueller SoC (batPercent) + das was wir beim Bremsen noch dazuladen werden
+                temporaeresRundenBudget = batPercent + erwarteteRekuperation;
+                chargeFaktor = 1.0; // Bei Hotlap wollen wir 100% verballern
               }
-              else if (gesamtGewichtErlaubterGeraden > 0)
+              else if (socMode == 1) // Charge Mode kappen wir das Budget auf 80% der Summe aus aktuellem SoC und erwarteter Rekuperation
+                chargeFaktor = 0.8; // Bei Charge wollen wir nur 80% des Budgets nutzen
+
+              if (gesamtGewichtErlaubterGeraden > 0)
               {
-                // ---- NEU: EXPONENTIELLE BUDGET-GEWICHTUNG ----
                 double individuellesGewicht = Math.Pow(g.Length, straightweight);
                 double laengenAnteil = individuellesGewicht / gesamtGewichtErlaubterGeraden;
+                double basisBudgetFuerDieseGerade = aktuellesRundenBudget * laengenAnteil;
 
-                double maximalesBudgetFuerDieseGerade = aktuellesRundenBudget * laengenAnteil;
+                // Maximales Budget für diese Gerade (Basis + Gespartes) * Skalierung
+                double maximalesBudgetFuerDieseGerade = (basisBudgetFuerDieseGerade + gespartesBudgetInDieserRunde) * chargeFaktor;
+                letztesMaximalesBudget = maximalesBudgetFuerDieseGerade;
+
+                // PUSH-TO-PASS / DRIVER INTENT ERKENNUNG
+                if (!letzterBefehlWarBoost && verbrauchInDiesemFrame > 0.001)
+                {
+                  if (socMode == 3)
+                  {
+                    // Im Hotlap-Modus passen wir das temporäre Budget an, damit das System nicht drosselt
+                    temporaeresRundenBudget += verbrauchInDiesemFrame;
+                    maximalesBudgetFuerDieseGerade = ((temporaeresRundenBudget * laengenAnteil) + gespartesBudgetInDieserRunde) * chargeFaktor;
+                  }
+                  else
+                  {
+                    aktuellesRundenBudget += verbrauchInDiesemFrame;
+                    maximalesBudgetFuerDieseGerade = ((aktuellesRundenBudget * laengenAnteil) + gespartesBudgetInDieserRunde) * chargeFaktor;
+                  }
+                  letztesMaximalesBudget = maximalesBudgetFuerDieseGerade;
+                }
 
                 bool istStartZielGerade = g.StartMeter > g.EndMeter;
 
                 if (istStartZielGerade)
                 {
-                  // SONDERREGEL FÜR START/ZIEL: 
-                  // Wir ignorieren das Rundenbudget, da es beim Überqueren der Linie auf 0 springt.
-                  // Wir boosten stur so lange, bis das exklusive Budget dieser einen Gerade aufgebraucht ist!
                   if (verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade)
                     darfBoosten = true;
                 }
                 else
                 {
-                  // Der eigentliche Core-Trigger:
-                  if (verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade && verbrauchInAktuellerRunde < aktuellesRundenBudget)
+                  double maximalesRundenBudgetVerfuegbar = (aktuellesRundenBudget + gespartesBudgetInDieserRunde) * chargeFaktor;
+                  if (verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade && verbrauchInAktuellerRunde < maximalesRundenBudgetVerfuegbar)
                     darfBoosten = true;
                 }
-                boostbudget = maximalesBudgetFuerDieseGerade - verbrauchAufAktuellerGerade; // NEU: Zeigt das verbleibende Budget für diese Gerade an
+
+                boostbudget = maximalesBudgetFuerDieseGerade - verbrauchAufAktuellerGerade;
               }
 
-              break; // Gerade identifiziert -> Schleife sofort beenden
+              break; // Gerade gefunden, Foreach verlassen
             }
           }
         }
       }
 
-      // ---- NEU: ZUWEISUNG ERST HIER AM ENDE FÜR ALLE FRAMES ----
+      // Wenn wir nicht boosten oder außerhalb einer Gerade sind, Frame-Zähler zurücksetzen
+      if (!darfBoosten && !boosting)
+      {
+        verbrauchLetzterFrame = 0;
+      }
+
       boosting = darfBoosten;
-      bool sollElektroBoostFeuern = darfBoosten && (pedalPosition >= 99);
 
-
-      if (sollElektroBoostFeuern && !letzterBefehlWarBoost)
+      // FLANKENSTEUERUNG / IN-GAME MAPPING AUSFÜHRUNG
+      if (boosting && !letzterBefehlWarBoost)
       {
-        // Wir müssen von Map 1 auf Map 2 hochschalten
-        TriggerMappingWechsel(Keys.F10,true);
+        TriggerMappingWechsel(Keys.F10, true);
       }
-      else if (!sollElektroBoostFeuern && letzterBefehlWarBoost)
+      else if (!boosting && letzterBefehlWarBoost)
       {
-        // Wir müssen von Map 2 zurück auf Map 1 runterschalten
         TriggerMappingWechsel(Keys.F11, false);
-      }
-      
-
-      if (!boosting)
-      {
-        // Hier kannst du später ein Derating oder ERS-Abschaltkommando an das Spiel senden
       }
     }
   }
