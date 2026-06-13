@@ -8,6 +8,7 @@ using GameReaderCommon;
 using InputManagerCS;
 using SharedClasses;
 using SimHub.Plugins;
+using System.Windows.Threading;
 
 namespace ERS_Boosttimer
 {
@@ -281,7 +282,7 @@ namespace ERS_Boosttimer
       }
       catch(Exception ex)
       {
-
+        SimHub.Logging.Current.Error($"ERSBoosttimer: Exception in DataUpdate: {ex}");
       }
     }
 

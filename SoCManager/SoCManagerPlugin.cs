@@ -8,10 +8,13 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Windows.Controls;
+using System.Windows.Media;
+using SharpDX.DirectInput;
 
 namespace SoCManager
 {
-  public class SoCManager : IPlugin, IDataPlugin
+  public class SoCManagerPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
   {
     private int socMode = 2; // 0=OFF,1=75%,2=50%,3=25%,4=Hotlap
                              // 1. STATISCHE VARIABLEN DEFINIEREN (behalten ihren Wert zwischen den Frames)
@@ -19,6 +22,10 @@ namespace SoCManager
     private double geladenRunde = 0;
     private double entladenRunde = 0;
     static int lastLap = -1;
+
+    private DirectInput directInput;
+    private DeviceInstance deviceInstance;
+    private Joystick joystick;
 
     static List<Straight> erkannteGeraden = new List<Straight>();
     static List<Straight> sortierteGeraden = new List<Straight>();
@@ -31,12 +38,12 @@ namespace SoCManager
     private string speicherPfad;
     private string sichererDateiname;
 
-    double currentPosition;
-    double pedalPosition;
-    double speed;
-    double batPercent;
-    int currentLap;
-    string trackName; // Eindeutiger Streckenname
+    private double currentPosition;
+    private double pedalPosition;
+    private double speed;
+    private double batPercent;
+    private int currentLap;
+    private string trackName; // Eindeutiger Streckenname
     private TrackData trackData = null;
     private bool boosting = false;
     private bool outLapIgnored = false;
@@ -57,9 +64,6 @@ namespace SoCManager
 
     private readonly DataLoader dataLoader = new DataLoader();
 
-    private int aktuellesInGameMapping = 1; // 1 = Aus, 2 = Boost (Wir nehmen an, das Auto startet in Map 1)
-    private bool tasteWirdGeradeGedrückt = false;
-
     private bool letzterBefehlWarBoost = false;
 
     private double boostbudget = 0;
@@ -70,7 +74,16 @@ namespace SoCManager
     private const ushort KEY_MAP_UP = 0x26;
     private const ushort KEY_MAP_DOWN = 0x28;
 
+    // CancellationTokenSource, um den Task sauber von außen zu stoppen
+    private CancellationTokenSource _cts = new CancellationTokenSource();
+    private Task controllerTask;
+
+    public string LeftMenuTitle => "rFactor 2 Hybrid Manager";
+    public ImageSource PictureIcon => this.ToIcon(Properties.Resources.sdkmenuicon);
+
     public PluginManager PluginManager { get; set; }
+
+    public SoCManagerSettings Settings;
 
     public void DataUpdate(PluginManager pluginManager, ref GameData data)
     {
@@ -152,17 +165,114 @@ namespace SoCManager
 
     public void End(PluginManager pluginManager)
     {
+      try
+      {
+        _cts.Cancel();
+
+        try
+        {
+          controllerTask.GetAwaiter();
+        }
+        catch (OperationCanceledException)
+        {
+          // Ausnahme abfangen, da der Task abgebrochen wurde
+        }
+
+        this.SaveCommonSettings("SocManager", Settings);
+      }
+      catch { }
       //throw new NotImplementedException();
     }
 
     public void Init(PluginManager pluginManager)
     {
-      pluginManager.AttachDelegate("rF2 ERS Mode", typeof(SoCManager), () => socMode);
-      pluginManager.AttachDelegate("rF2 ERS Used", typeof(SoCManager), () => entladenRunde);
-      pluginManager.AttachDelegate("rF2 ERS Charged", typeof(SoCManager), () => geladenRunde);
-      pluginManager.AttachDelegate("rF2 ERS boosting", typeof(SoCManager), () => boosting);
-      pluginManager.AttachDelegate("rF2 ERS learning", typeof(SoCManager), () => learning);
-      pluginManager.AttachDelegate("rF2 ERS boost budget", typeof(SoCManager), () => boostbudget);
+      /*directInput = new DirectInput();
+
+      deviceInstance = directInput.GetDevices(DeviceClass.GameControl, DeviceEnumerationFlags.AttachedOnly)
+                                        .FirstOrDefault();
+
+      joystick = new Joystick(directInput, deviceInstance.InstanceGuid);*/
+
+      Settings = this.ReadCommonSettings("SocManager", () => new SoCManagerSettings());
+
+      pluginManager.AttachDelegate("rF2 ERS Mode", typeof(SoCManagerPlugin), () => socMode);
+      pluginManager.AttachDelegate("rF2 ERS Used", typeof(SoCManagerPlugin), () => entladenRunde);
+      pluginManager.AttachDelegate("rF2 ERS Charged", typeof(SoCManagerPlugin), () => geladenRunde);
+      pluginManager.AttachDelegate("rF2 ERS boosting", typeof(SoCManagerPlugin), () => boosting);
+      pluginManager.AttachDelegate("rF2 ERS learning", typeof(SoCManagerPlugin), () => learning);
+      pluginManager.AttachDelegate("rF2 ERS boost budget", typeof(SoCManagerPlugin), () => boostbudget);
+
+      pluginManager.AddAction("IncrementSoCMode",this.GetType(),IncrementSoCMode);
+      pluginManager.AddAction("DecrementSoCMode", this.GetType(), DecrementSoCMode);
+
+      // Starte den Controller-Task im Hintergrund
+      controllerTask = Task.Run(() => ReadControllerInput(_cts.Token));
+
+    }
+
+    private void ReadControllerInput(CancellationToken cancellationToken)
+    {
+      var directInput = new DirectInput();
+
+      // 2. Suche nach Controllern/Lenkrädern
+      var deviceInstance = directInput.GetDevices(DeviceClass.GameControl, DeviceEnumerationFlags.AttachedOnly)
+                                      .FirstOrDefault();
+
+      if (deviceInstance == null)
+      {
+        SimHub.Logging.Current.Warn("[Task] Kein kompatibles Gerät gefunden!");
+        return;
+      }
+
+      SimHub.Logging.Current.Info($"[Task] Gerät erfolgreich verbunden: {deviceInstance.InstanceName}");
+
+      // 3. Erstelle und öffne das Gerät
+      var joystick = new Joystick(directInput, deviceInstance.InstanceGuid);
+      joystick.Acquire();
+
+      while (!cancellationToken.IsCancellationRequested)
+      {
+        try
+        {
+          joystick.Poll();
+          var state = joystick.GetCurrentState();
+
+          // Buttons auslesen
+          for (int i = 0; i < state.Buttons.Length; i++)
+          {
+            if (state.Buttons[i])
+            {
+              SimHub.Logging.Current.Debug($"[Input] Button {i} gedrückt!");
+
+              if (Settings.SocModeIncremet != null && i == Settings.SocModeIncremet)
+              {
+                IncrementSoCMode(PluginManager, null);
+                SimHub.Logging.Current.Info($"[Input] SoC Mode erhöht: {socMode}");
+
+              }
+              else if (Settings.SocModeDecremet != null && i == Settings.SocModeDecremet)
+              {
+                DecrementSoCMode(PluginManager, null);
+                SimHub.Logging.Current.Info($"[Input] SoC Mode verringert: {socMode}");
+
+              }
+            }
+          }
+        }
+        catch (Exception ex)
+        {
+          SimHub.Logging.Current.Error($"[Task-Fehler] Fehler beim Lesen des Geräts: {ex.Message}");
+          break;
+        }
+
+        // Wichtig: Kurze Pause, um die CPU im Hintergrund-Thread zu entlasten
+        // Wir nutzen Thread.Sleep, da wir uns in einem synchronen Kontext innerhalb des Tasks befinden
+        Thread.Sleep(10);
+      }
+      // 5. Aufräumen, wenn die Schleife verlassen wird
+      joystick.Unacquire();
+      joystick.Dispose();
+      directInput.Dispose();
     }
 
     private void TriggerMappingWechsel(Keys key, bool wirdBoostGesendet)
@@ -505,6 +615,23 @@ namespace SoCManager
       {
         // Hier kannst du später ein Derating oder ERS-Abschaltkommando an das Spiel senden
       }
+    }
+
+    private void IncrementSoCMode(PluginManager pluginManager, string para)
+    {
+      socMode++;
+      if (socMode > 4) socMode = 0;
+    }
+
+    private void DecrementSoCMode(PluginManager pluginManager, string para)
+    {
+      socMode--;
+      if (socMode < 0) socMode = 4;
+    }
+
+    public System.Windows.Controls.Control GetWPFSettingsControl(PluginManager pluginManager)
+    {
+      return new SettingsSoCManager(this);
     }
   }
 }

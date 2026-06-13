@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)BoostZone.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)SoCManagerSettings.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)TrackData.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Straight.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)KeyboardSender.cs" />

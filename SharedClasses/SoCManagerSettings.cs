@@ -1,0 +1,18 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Windows.Input;
+
+namespace SharedClasses
+{
+  public class SoCManagerSettings
+  {
+    public Key IncrementButton { get; set; } = Key.F11;
+    public Key DecrementButton { get; set; } = Key.F10;
+
+    public string SocModeIncrementDevice { get; set; }
+    public int? SocModeIncremet { get; set; } = 1;
+    public string SocModeDecrementDevice { get; set; }  
+    public int? SocModeDecremet { get; set; } = 2;
+  }
+}
