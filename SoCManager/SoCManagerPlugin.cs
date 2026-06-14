@@ -1,38 +1,55 @@
-﻿using GameReaderCommon;
-using SharedClasses;
-using SimHub.Plugins;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Forms;
 using System.Windows.Controls;
+using System.Windows.Forms;
+using System.Windows.Input;
 using System.Windows.Media;
+using GameReaderCommon;
+using SharedClasses;
 using SharpDX.DirectInput;
+using SimHub.Plugins;
 
 namespace SoCManager
 {
   public class SoCManagerPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
   {
     private int socMode = 2; // 0=OFF, 1=CHARGE (80%), 2=Balanced (100%), 3=Hotlap (No Limit)
+    private string SocModeText
+    {
+      get
+      {
+        switch (socMode)
+        {
+          case 0: return "OFF";
+          case 1: return "Charge";
+          case 2: return "Balanced";
+          case 3: return "Hotlap";
+          default: return "Unknown";
+        }
+      }
+    }
 
-    static double batterieVorher = 4000000; // Startwert (voll in Joule)
+    private static double batterieVorher = 2000000; // Startwert (voll in Joule)
     private double geladenRunde = 0;
     private double entladenRunde = 0;
-    static int lastLap = -1;
+    private static int lastLap = -1;
 
     private DirectInput directInput;
     private DeviceInstance deviceInstance;
     private Joystick joystick;
 
-    static List<Straight> erkannteGeraden = new List<Straight>();
-    static List<Straight> sortierteGeraden = new List<Straight>();
-    static double geradeStartPos = 0;
-    static bool aufGerade = false;
-    static bool lernPhase = true;
-    static bool initialized = false;
+    private static List<Straight> erkannteGeraden = new List<Straight>();
+    private static List<Straight> sortierteGeraden = new List<Straight>();
+    private static double geradeStartPos = 0;
+    private static bool aufGerade = false;
+    private static bool lernPhase = true;
+    private static bool initialized = false;
+
+    public double gespartesBudgetInDieserRunde = 0;
 
     // Dynamischer Speicherpfad für die JSON-Dateien
     private string speicherPfad;
@@ -49,6 +66,10 @@ namespace SoCManager
     private bool outLapIgnored = false;
     private bool learning = false;
 
+    // ---- NEU: Einstellbarer Maximal-Faktor für volle Batterie ----
+    // Hier kannst du den Wert ganz bequem im Code anpassen (z.B. 1.25, 1.35, etc.)
+    private double maxChargeFaktorVolleBatterie = 1.30;
+
     private Queue<double> rekuperationsHistorie = new Queue<double>();
 
     // Das errechnete Budget für die aktuelle Runde (in Prozent)
@@ -56,23 +77,18 @@ namespace SoCManager
 
     // Tracker für den tatsächlichen Verbrauch in der aktuellen Runde
     private double verbrauchInAktuellerRunde = 0;
-
     private double gesamtGewichtErlaubterGeraden = 0;
 
     private double verbrauchAufAktuellerGerade = 0;
     private double letzteGeradenID = -1; // Nutzt StartMeter zur Identifikation
+    private bool budgetFuerDieseGeradeAufgebraucht = false; // NEU!
 
     private readonly DataLoader dataLoader = new DataLoader();
-
     private bool letzterBefehlWarBoost = false;
 
     private double boostbudget = 0;
-    private double straightweight = 1.5; // Optimiert auf Exponent 1.5 für progressive Verteilung
-
-    // Virtual Key Codes (Beispiel: 0x26 = Pfeiltaste HOCH, 0x28 = Pfeiltaste RUNTER)
-    // Du kannst hier jeden Windows-VK-Code einsetzen, den du in rF2 belegst
-    private const ushort KEY_MAP_UP = 0x26;
-    private const ushort KEY_MAP_DOWN = 0x28;
+    private double verbrauchLetzterFrame = 0;
+    private double straightweight = 4; // Optimiert auf Exponent 1.5 für progressive Verteilung
 
     // CancellationTokenSource, um den Task sauber von außen zu stoppen
     private CancellationTokenSource _cts = new CancellationTokenSource();
@@ -96,6 +112,7 @@ namespace SoCManager
 
         if (inPit == 1)
         {
+          Settings = this.ReadCommonSettings("SocManager", () => new SoCManagerSettings());
           // SPEICHERN BEIM EINFAHREN IN DIE BOX ----
           // Wir speichern nur, wenn das Plugin bereits initialisiert war, um Überschreiben beim Connecten zu verhindern
           if (initialized && (!lernPhase || (lernPhase && erkannteGeraden.Count > 0)))
@@ -130,8 +147,6 @@ namespace SoCManager
           gespartesBudgetInDieserRunde = 0;
           return;
         }
-        else
-          socMode = 2; 
 
         // 2. AKTUELLE DATEN AUS RFACTOR 2 HOLEN
         // Holt den Prozentwert (0.0 bis 1.0)
@@ -154,7 +169,6 @@ namespace SoCManager
         LearnPhase(inPit, data);
 
         EnergyManagement();
-
       }
       catch { }
     }
@@ -182,13 +196,6 @@ namespace SoCManager
 
     public void Init(PluginManager pluginManager)
     {
-      /*directInput = new DirectInput();
-
-      deviceInstance = directInput.GetDevices(DeviceClass.GameControl, DeviceEnumerationFlags.AttachedOnly)
-                                        .FirstOrDefault();
-
-      joystick = new Joystick(directInput, deviceInstance.InstanceGuid);*/
-
       Settings = this.ReadCommonSettings("SocManager", () => new SoCManagerSettings());
 
       pluginManager.AttachDelegate("rF2 ERS Mode", typeof(SoCManagerPlugin), () => socMode);
@@ -197,13 +204,10 @@ namespace SoCManager
       pluginManager.AttachDelegate("rF2 ERS boosting", typeof(SoCManagerPlugin), () => boosting);
       pluginManager.AttachDelegate("rF2 ERS learning", typeof(SoCManagerPlugin), () => learning);
       pluginManager.AttachDelegate("rF2 ERS boost budget", typeof(SoCManagerPlugin), () => boostbudget);
-
-      pluginManager.AddAction("IncrementSoCMode",this.GetType(),IncrementSoCMode);
-      pluginManager.AddAction("DecrementSoCMode", this.GetType(), DecrementSoCMode);
+      pluginManager.AttachDelegate("rF2 ERS SocMode Text", typeof(SoCManagerPlugin), () => SocModeText);
 
       // Starte den Controller-Task im Hintergrund
       controllerTask = Task.Run(() => ReadControllerInput(_cts.Token));
-
     }
 
     private void ReadControllerInput(CancellationToken cancellationToken)
@@ -271,15 +275,15 @@ namespace SoCManager
       directInput.Dispose();
     }
 
-    private void TriggerMappingWechsel(Keys key, bool wirdBoostGesendet)
+    private void TriggerMappingWechsel(System.Windows.Input.Key key, bool wirdBoostGesendet)
     {
-      letzterBefehlWarBoost = wirdBoostGesendet;
-
       try
       {
-        InputManagerCS.Keyboard.KeyDown(key);
+        // Konvertierung zu WinForms Keys
+        Keys winFormsKey = (Keys)KeyInterop.VirtualKeyFromKey(key);
+        InputManagerCS.Keyboard.KeyDown(winFormsKey);
         Thread.Sleep(50); // Hier drin völlig harmlos, da im Hintergrund!
-        InputManagerCS.Keyboard.KeyUp(key);
+        InputManagerCS.Keyboard.KeyUp(winFormsKey);
       }
       catch { }
     }
@@ -339,12 +343,58 @@ namespace SoCManager
 
         if (currentLap > 1 && geladenRunde > 0)
         {
-          rekuperationsHistorie.Enqueue(geladenRunde);
+          bool rundeIstGueltig = true;
 
-          if (rekuperationsHistorie.Count > 5)
-            rekuperationsHistorie.Dequeue();
+          // 1. Safety-Car / Boxen-Filter über die Rundenzeit
+          // Wenn die letzte Runde im Spiel existiert und registriert wurde
+          if (data.OldData != null)
+          {
+            TimeSpan letzteRundenZeit = data.OldData.LastLapTime;
 
-          aktuellesRundenBudget = rekuperationsHistorie.Average();
+            // Falls SimHub ein gültiges Best-Lap-Objekt hat, vergleichen wir damit.
+            // Wenn die gefahrene Runde mehr als 35% langsamer war als deine Bestzeit -> Safety Car / Dreher!
+            if (data.NewData.BestLapTime.TotalSeconds > 0 &&
+                letzteRundenZeit.TotalSeconds > (data.NewData.BestLapTime.TotalSeconds * 1.35))
+            {
+              rundeIstGueltig = false;
+              SimHub.Logging.Current.Info($"[SoC-Filter] Runde {currentLap - 1} wegen Safety-Car/Schleichtempo ignoriert ({letzteRundenZeit.TotalSeconds:F1}s).");
+            }
+          }
+
+          // 2. Statistischer Ausreißer-Filter (nur wenn wir schon Daten zum Vergleichen haben)
+          if (rundeIstGueltig && rekuperationsHistorie.Count >= 3)
+          {
+            double aktuellerDurchschnitt = rekuperationsHistorie.Average();
+
+            // Wenn die Rekuperation dieser Runde mehr als 50% vom gleitenden Durchschnitt abweicht,
+            // ist sie erratisch (z.B. schwerer Verbremser, Unfall, Ausritt)
+            if (geladenRunde < (aktuellerDurchschnitt * 0.5) || geladenRunde > (aktuellerDurchschnitt * 1.5))
+            {
+              rundeIstGueltig = false;
+              SimHub.Logging.Current.Debug($"[SoC-Filter] Erratischen Rekuperationswert ignoriert: {geladenRunde:F2}% (Schnitt war: {aktuellerDurchschnitt:F2}%)");
+            }
+          }
+
+          // Wert nur hinzufügen, wenn er alle Filter bestanden hat
+          if (rundeIstGueltig)
+          {
+            rekuperationsHistorie.Enqueue(geladenRunde);
+
+            if (rekuperationsHistorie.Count > 5)
+              rekuperationsHistorie.Dequeue();
+
+            aktuellesRundenBudget = rekuperationsHistorie.Average();
+          }
+          else
+          {
+            // FALLBACK BEI SCHLECHTEN RUNDEN:
+            // Wir behalten einfach das alte 'aktuellesRundenBudget' bei, 
+            // damit das System stabil mit den Werten der letzten "guten" Runden weiterrechnet!
+            if (aktuellesRundenBudget == 0 && rekuperationsHistorie.Count > 0)
+            {
+              aktuellesRundenBudget = rekuperationsHistorie.Average();
+            }
+          }
         }
         else if (aktuellesRundenBudget == 0)
         {
@@ -408,7 +458,7 @@ namespace SoCManager
     {
       // 5. LERNPHASE: GERADEN ERKENNEN
       // Bedingung: Nahezu Vollgas und über 120 km/h
-      bool erfuelltGerade = (pedalPosition >= 0.95 && speed > 120);
+      bool erfuelltGerade = (pedalPosition >= 95 && speed > 120);
       if (lernPhase && inPit == 0 && outLapIgnored) // In der Boxengasse wird nicht gelernt
       {
         learning = true;
@@ -447,15 +497,13 @@ namespace SoCManager
     {
       bool darfBoosten = false;
 
-      // Verbrauchsmessung des aktuellen Frames vorbereiten
-      double verbrauchLetzterFrame = 0;
+      // Frame-Verbrauch sauber kalkulieren
       double verbrauchInDiesemFrame = Math.Max(0, verbrauchAufAktuellerGerade - verbrauchLetzterFrame);
       verbrauchLetzterFrame = verbrauchAufAktuellerGerade;
 
       double letztesMaximalesBudget = 0;
 
-      // OPTIMIERUNG 1: Sofortiger Abbruch, wenn kein Vollgas anliegt (schützt SimHub vor Freezes/Verzögerungen)
-      if (!lernPhase && pedalPosition >= 0.99 && socMode > 0)
+      if (!lernPhase && socMode > 0)
       {
         foreach (var g in sortierteGeraden)
         {
@@ -477,7 +525,7 @@ namespace SoCManager
             // WECHSEL AUF EINE NEUE GERADE
             if (letzteGeradenID != g.StartMeter)
             {
-              // BUDGET-ROLL-OVER: Wenn wir weniger verbraucht haben als erlaubt, nehmen wir das Gesparte mit
+              // BUDGET-ROLL-OVER: Nur echtes, unverfälschtes Sparen mitnehmen
               if (letzteGeradenID != -1 && verbrauchAufAktuellerGerade < letztesMaximalesBudget)
               {
                 double ersparnis = letztesMaximalesBudget - verbrauchAufAktuellerGerade;
@@ -488,40 +536,70 @@ namespace SoCManager
               verbrauchInDiesemFrame = 0;
               verbrauchLetzterFrame = 0;
               letzteGeradenID = g.StartMeter;
+              budgetFuerDieseGeradeAufgebraucht = false;
             }
 
             if (socMode > 0)
             {
               double temporaeresRundenBudget = aktuellesRundenBudget;
               double chargeFaktor = 1.0;
-              if (socMode == 3) // Hotlap ignoriert Budgetierungen komplett
-              {
-                // Erwartete Rekuperation aus der Historie holen (Fallback 20%, falls Historie leer)
-                double erwarteteRekuperation = (rekuperationsHistorie.Count > 0) ? rekuperationsHistorie.Average() : 20.0;
 
-                // Gesamtbudget = Aktueller SoC (batPercent) + das was wir beim Bremsen noch dazuladen werden
+              if (socMode == 3) // Hotlap
+              {
+                double erwarteteRekuperation = (rekuperationsHistorie.Count > 0) ? rekuperationsHistorie.Average() : 20.0;
                 temporaeresRundenBudget = batPercent + erwarteteRekuperation;
-                chargeFaktor = 1.0; // Bei Hotlap wollen wir 100% verballern
+                chargeFaktor = 1.0;
               }
-              else if (socMode == 1) // Charge Mode kappen wir das Budget auf 80% der Summe aus aktuellem SoC und erwarteter Rekuperation
-                chargeFaktor = 0.8; // Bei Charge wollen wir nur 80% des Budgets nutzen
+              else if (socMode == 2) // Balanced Mode (Optimierte Plateau-Regelung)
+              {
+                if (batPercent >= 80.0)
+                {
+                  // STUFE 1: Batterie voll -> Volles Rohr leersaugen!
+                  chargeFaktor = maxChargeFaktorVolleBatterie; // Nutzt deine Variable (z.B. 1.4)
+                }
+                else if (batPercent < 80.0 && batPercent >= 20.0)
+                {
+                  // STUFE 2: Der normale Rennbetrieb
+                  // Erst wenn die Batterie unter 78% fällt, sichern wir das 1.0er Budget ab
+                  // Das verhindert das Hin- und Herspringen direkt an der 80%-Marke
+                  chargeFaktor = 1.0;
+                }
+                else // batPercent < 20.0
+                {
+                  // STUFE 3: Die Notbremse unter 20%
+                  // Erst wenn wir wieder über 22% rekuperiert haben, schaltet das System zurück auf 1.0
+                  chargeFaktor = 0.8;
+                }
+
+                // Sicherheits-Begrenzung (Dynamisch gedeckelt auf deinen Maximalwert)
+                chargeFaktor = Math.Min(maxChargeFaktorVolleBatterie, Math.Max(0.40, chargeFaktor));
+              }
+              else if (socMode == 1) // Charge
+              {
+                chargeFaktor = 0.8;
+              }
 
               if (gesamtGewichtErlaubterGeraden > 0)
               {
                 double individuellesGewicht = Math.Pow(g.Length, straightweight);
                 double laengenAnteil = individuellesGewicht / gesamtGewichtErlaubterGeraden;
-                double basisBudgetFuerDieseGerade = aktuellesRundenBudget * laengenAnteil;
+                double basisBudgetFuerDieseGerade = temporaeresRundenBudget * laengenAnteil;
 
-                // Maximales Budget für diese Gerade (Basis + Gespartes) * Skalierung
+                // Maximales Budget für DIESE Gerade ermitteln
                 double maximalesBudgetFuerDieseGerade = (basisBudgetFuerDieseGerade + gespartesBudgetInDieserRunde) * chargeFaktor;
                 letztesMaximalesBudget = maximalesBudgetFuerDieseGerade;
 
-                // PUSH-TO-PASS / DRIVER INTENT ERKENNUNG
-                if (!letzterBefehlWarBoost && verbrauchInDiesemFrame > 0.001)
+                // 1. SCHRITT: Sofortige harte Verriegelung, wenn verbraucht
+                if (verbrauchAufAktuellerGerade >= maximalesBudgetFuerDieseGerade)
+                {
+                  budgetFuerDieseGeradeAufgebraucht = true;
+                }
+
+                // 2. SCHRITT: PUSH-TO-PASS / DRIVER INTENT (Nur wenn NICHT aufgebraucht und System nicht eh schon boostet)
+                if (!letzterBefehlWarBoost && verbrauchInDiesemFrame > 0.001 && !budgetFuerDieseGeradeAufgebraucht)
                 {
                   if (socMode == 3)
                   {
-                    // Im Hotlap-Modus passen wir das temporäre Budget an, damit das System nicht drosselt
                     temporaeresRundenBudget += verbrauchInDiesemFrame;
                     maximalesBudgetFuerDieseGerade = ((temporaeresRundenBudget * laengenAnteil) + gespartesBudgetInDieserRunde) * chargeFaktor;
                   }
@@ -533,64 +611,84 @@ namespace SoCManager
                   letztesMaximalesBudget = maximalesBudgetFuerDieseGerade;
                 }
 
+                // 3. SCHRITT: Boost-Zuweisung auswerten
                 bool istStartZielGerade = g.StartMeter > g.EndMeter;
 
                 if (istStartZielGerade)
                 {
-                  if (verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade)
+                  if (!budgetFuerDieseGeradeAufgebraucht && verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade)
                     darfBoosten = true;
+                  else
+                    darfBoosten = false;
                 }
                 else
                 {
-                  double maximalesRundenBudgetVerfuegbar = (aktuellesRundenBudget + gespartesBudgetInDieserRunde) * chargeFaktor;
-                  if (verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade && verbrauchInAktuellerRunde < maximalesRundenBudgetVerfuegbar)
+                  double maximalesRundenBudgetVerfuegbar = (temporaeresRundenBudget + gespartesBudgetInDieserRunde) * chargeFaktor;
+
+                  if (!budgetFuerDieseGeradeAufgebraucht &&
+                      verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade &&
+                      verbrauchInAktuellerRunde < maximalesRundenBudgetVerfuegbar)
+                  {
                     darfBoosten = true;
+                  }
+                  else
+                  {
+                    budgetFuerDieseGeradeAufgebraucht = true;
+                    darfBoosten = false;
+                  }
                 }
 
-                boostbudget = maximalesBudgetFuerDieseGerade - verbrauchAufAktuellerGerade;
+                // Live-Budgetanzeige für SimHub berechnen
+                boostbudget = Math.Max(0, maximalesBudgetFuerDieseGerade - verbrauchAufAktuellerGerade);
               }
 
-              break; // Gerade gefunden, Foreach verlassen
+              break; // Gerade verarbeitet, Schleife abbrechen
             }
           }
         }
       }
 
-      // Wenn wir nicht boosten oder außerhalb einer Gerade sind, Frame-Zähler zurücksetzen
-      if (!darfBoosten && !boosting)
+      // Wenn das Budget unter 0 fällt, Boost rigoros kappen
+      if (boostbudget <= 0)
+        darfBoosten = false;
+
+      // ZUSTANDS-SYNCHRONISIERUNG
+      if (!darfBoosten)
       {
+        boosting = false;
+        boostbudget = 0;
         verbrauchLetzterFrame = 0;
       }
-
-      boosting = darfBoosten;
-
-      // FLANKENSTEUERUNG / IN-GAME MAPPING AUSFÜHRUNG
-      if (boosting && !letzterBefehlWarBoost)
+      else
       {
-        TriggerMappingWechsel(Keys.F10, true);
+        boosting = true;
       }
-      else if (!boosting && letzterBefehlWarBoost)
-      {
-        TriggerMappingWechsel(Keys.F11, false);
-      }
-      
 
-      if (!boosting)
+      // FLANKENSTEUERUNG: Verhindert Tastatur-Spamming in Kurven!
+      if (boosting && !letzterBefehlWarBoost && pedalPosition >= 99)
       {
-        // Hier kannst du später ein Derating oder ERS-Abschaltkommando an das Spiel senden
+        letzterBefehlWarBoost = true; // Synchron absichern
+        TriggerMappingWechsel(Settings.IncrementButton, true);
+      }
+      else if (!boosting || pedalPosition < 99)
+      {
+        letzterBefehlWarBoost = false; // Synchron absichern
+        TriggerMappingWechsel(Settings.DecrementButton, false);
       }
     }
 
     private void IncrementSoCMode(PluginManager pluginManager, string para)
     {
       socMode++;
-      if (socMode > 4) socMode = 0;
+      if (socMode > 3) socMode = 0;
+      Thread.Sleep(500);
     }
 
     private void DecrementSoCMode(PluginManager pluginManager, string para)
     {
       socMode--;
-      if (socMode < 0) socMode = 4;
+      if (socMode < 0) socMode = 3;
+      Thread.Sleep(500);
     }
 
     public System.Windows.Controls.Control GetWPFSettingsControl(PluginManager pluginManager)

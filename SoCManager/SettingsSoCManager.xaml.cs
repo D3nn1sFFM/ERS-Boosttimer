@@ -221,6 +221,9 @@ namespace SoCManager
             Thread.Sleep(10);
           }
 
+          if (buttonDetected == true)
+            break;
+
         }
 
         button.Dispatcher.Invoke(() =>
