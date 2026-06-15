@@ -119,8 +119,8 @@ namespace SoCManager
           {
             if (lernPhase)
             {
-              // Falls wir in der ersten fliegenden Runde waren, jetzt die Geraden sortieren
-              sortierteGeraden = erkannteGeraden.OrderByDescending(g => g.Length).ToList();
+              double trackLength = data.NewData.TrackLength;
+              VerschmelzeStartZielGerade(trackLength);
               lernPhase = false;
             }
 
@@ -138,7 +138,7 @@ namespace SoCManager
           }
 
           initialized = false;
-          socMode = 0; // In der Box: ERS ausschalten
+          socMode = 0;
           outLapIgnored = false;
           learning = false;
           erkannteGeraden = new List<Straight>();
@@ -300,7 +300,7 @@ namespace SoCManager
 
         var loadedTrackData = dataLoader.LoadData<TrackData>(speicherPfad, sichererDateiname);
 
-        if (loadedTrackData != null)
+        if (loadedTrackData != null && loadedTrackData.Straights != null && loadedTrackData.Straights.Count != 0)
         {
           this.trackData = loadedTrackData;
           sortierteGeraden = loadedTrackData.Straights;
@@ -308,21 +308,26 @@ namespace SoCManager
           lernPhase = false;
 
           rekuperationsHistorie.Clear();
-          if (loadedTrackData.SavedHistory != null)
+          if (loadedTrackData.SavedHistory != null && loadedTrackData.SavedHistory.Count > 0)
           {
             foreach (var wert in loadedTrackData.SavedHistory)
               rekuperationsHistorie.Enqueue(wert);
 
-            if (rekuperationsHistorie.Count > 0)
-              aktuellesRundenBudget = rekuperationsHistorie.Average();
+            
           }
+          else
+            rekuperationsHistorie.Enqueue(100.0);
         }
         else
         {
           sortierteGeraden = new List<Straight>();
           erkannteGeraden = new List<Straight>();
+          rekuperationsHistorie.Enqueue(100.0);
           lernPhase = true;
         }
+
+        if (rekuperationsHistorie.Count > 0)
+          aktuellesRundenBudget = rekuperationsHistorie.Average();
 
         // Radikale Vereinfachung: Alle Geraden fließen gewichtet ein
         gesamtGewichtErlaubterGeraden = 0;
@@ -337,6 +342,29 @@ namespace SoCManager
     {
       if (currentLap > lastLap)
       {
+        if (lernPhase && aufGerade)
+        {
+          double trackLength = data.NewData.TrackLength;
+          // Die Länge geht stur vom Start der Gerade bis zum absoluten Ende der Strecke
+          double length = trackLength - geradeStartPos;
+
+          if (length > 50)
+          {
+            Straight endStueck = new Straight()
+            {
+              StartMeter = geradeStartPos,
+              EndMeter = trackLength, // Nutzt die volle Streckenlänge als Endpunkt
+              Length = length
+            };
+            erkannteGeraden.Add(endStueck);
+            SimHub.Logging.Current.Info($"[SoC-Lernphase] Rundenwechsel-Trigger: Endstück der Start-Ziel-Geraden gerettet ({length:F0}m).");
+          }
+
+          // WICHTIG: Wir tun so, als ob die Gerade kurz unterbrochen wurde,
+          // damit auf der neuen Runde bei 0m sofort ein neues Startstück gelernt werden kann!
+          aufGerade = false;
+        }
+
         verbrauchInAktuellerRunde = 0;
         gespartesBudgetInDieserRunde = 0; // Jede Runde startet frisch ohne Altlasten
         outLapIgnored = true;
@@ -345,88 +373,42 @@ namespace SoCManager
         {
           bool rundeIstGueltig = true;
 
-          // 1. Safety-Car / Boxen-Filter über die Rundenzeit
-          // Wenn die letzte Runde im Spiel existiert und registriert wurde
+          // ... (Hier bleibt dein bestehender Safety-Car-Filter komplett unverändert) ...
           if (data.OldData != null)
           {
             TimeSpan letzteRundenZeit = data.OldData.LastLapTime;
-
-            // Falls SimHub ein gültiges Best-Lap-Objekt hat, vergleichen wir damit.
-            // Wenn die gefahrene Runde mehr als 35% langsamer war als deine Bestzeit -> Safety Car / Dreher!
-            if (data.NewData.BestLapTime.TotalSeconds > 0 &&
-                letzteRundenZeit.TotalSeconds > (data.NewData.BestLapTime.TotalSeconds * 1.35))
+            if (data.NewData.BestLapTime.TotalSeconds > 0 && letzteRundenZeit.TotalSeconds > (data.NewData.BestLapTime.TotalSeconds * 1.35))
             {
               rundeIstGueltig = false;
-              SimHub.Logging.Current.Info($"[SoC-Filter] Runde {currentLap - 1} wegen Safety-Car/Schleichtempo ignoriert ({letzteRundenZeit.TotalSeconds:F1}s).");
             }
           }
 
-          // 2. Statistischer Ausreißer-Filter (nur wenn wir schon Daten zum Vergleichen haben)
           if (rundeIstGueltig && rekuperationsHistorie.Count >= 3)
           {
             double aktuellerDurchschnitt = rekuperationsHistorie.Average();
-
-            // Wenn die Rekuperation dieser Runde mehr als 50% vom gleitenden Durchschnitt abweicht,
-            // ist sie erratisch (z.B. schwerer Verbremser, Unfall, Ausritt)
             if (geladenRunde < (aktuellerDurchschnitt * 0.5) || geladenRunde > (aktuellerDurchschnitt * 1.5))
             {
               rundeIstGueltig = false;
-              SimHub.Logging.Current.Debug($"[SoC-Filter] Erratischen Rekuperationswert ignoriert: {geladenRunde:F2}% (Schnitt war: {aktuellerDurchschnitt:F2}%)");
             }
           }
 
-          // Wert nur hinzufügen, wenn er alle Filter bestanden hat
           if (rundeIstGueltig)
           {
             rekuperationsHistorie.Enqueue(geladenRunde);
-
-            if (rekuperationsHistorie.Count > 5)
-              rekuperationsHistorie.Dequeue();
-
+            if (rekuperationsHistorie.Count > 5) rekuperationsHistorie.Dequeue();
             aktuellesRundenBudget = rekuperationsHistorie.Average();
           }
-          else
-          {
-            // FALLBACK BEI SCHLECHTEN RUNDEN:
-            // Wir behalten einfach das alte 'aktuellesRundenBudget' bei, 
-            // damit das System stabil mit den Werten der letzten "guten" Runden weiterrechnet!
-            if (aktuellesRundenBudget == 0 && rekuperationsHistorie.Count > 0)
-            {
-              aktuellesRundenBudget = rekuperationsHistorie.Average();
-            }
-          }
-        }
-        else if (aktuellesRundenBudget == 0)
-        {
-          aktuellesRundenBudget = 20.0; // Fallback fliegende Runde 1
         }
 
-        if (lernPhase && currentLap > 1 && erkannteGeraden.Count > 0)
+        if (lernPhase && currentLap > 2 && erkannteGeraden.Count > 0)
         {
+          // In Runde 3 angekommen, verschmelzen wir das gerettete Endstück (aus Runde 1) 
+          // mit dem regulär beendeten Startstück (aus Runde 2)
           double trackLength = data.NewData.TrackLength;
-
-          var zielEndStueck = erkannteGeraden.FirstOrDefault(g => (trackLength - g.EndMeter) < 15);
-          var zielStartStueck = erkannteGeraden.FirstOrDefault(g => g.StartMeter < 15);
-
-          if (zielEndStueck != null && zielStartStueck != null && zielEndStueck != zielStartStueck)
-          {
-            Straight startZielGerade = new Straight()
-            {
-              StartMeter = zielEndStueck.StartMeter,
-              EndMeter = zielStartStueck.EndMeter,
-              Length = zielEndStueck.Length + zielStartStueck.Length
-            };
-
-            erkannteGeraden.Remove(zielEndStueck);
-            erkannteGeraden.Remove(zielStartStueck);
-            erkannteGeraden.Add(startZielGerade);
-          }
-
-          sortierteGeraden = erkannteGeraden.OrderByDescending(g => g.Length).ToList();
+          VerschmelzeStartZielGerade(trackLength);
           lernPhase = false;
         }
 
-        // Rundenwechsel: Gesamtgewicht aller bekannten Geraden stur neu berechnen
         gesamtGewichtErlaubterGeraden = 0;
         foreach (var g in sortierteGeraden)
           gesamtGewichtErlaubterGeraden += Math.Pow(g.Length, straightweight);
@@ -456,29 +438,29 @@ namespace SoCManager
 
     private void LearnPhase(int inPit, GameData data)
     {
-      // 5. LERNPHASE: GERADEN ERKENNEN
-      // Bedingung: Nahezu Vollgas und über 120 km/h
       bool erfuelltGerade = (pedalPosition >= 95 && speed > 120);
-      if (lernPhase && inPit == 0 && outLapIgnored) // In der Boxengasse wird nicht gelernt
+
+      if (lernPhase && inPit == 0 && outLapIgnored)
       {
         learning = true;
+
         if (erfuelltGerade && !aufGerade)
         {
           aufGerade = true;
-          geradeStartPos = currentPosition;
+          // Wenn wir uns innerhalb der ersten 20 Meter der neuen Runde befinden, 
+          // setzen wir den Startpunkt stur auf 0, um lückenlos anzuknüpfen
+          geradeStartPos = (currentPosition < 20) ? 0 : currentPosition;
         }
         else if (!erfuelltGerade && aufGerade)
         {
           aufGerade = false;
           double length = currentPosition - geradeStartPos;
 
-          // Korrektur für den Fall, dass die Gerade über Start/Ziel geht (negativer Wert)
           if (length < 0 && data.NewData.TrackLength > 0)
             length = (data.NewData.TrackLength - geradeStartPos) + currentPosition;
 
-          if (length > 50) // Nur Abschnitte über 50 Meter abspeichern
+          if (length > 50)
           {
-            // Erstellt ein neues Objekt deiner vorhandenen "Straight"-Struktur
             Straight neueGerade = new Straight()
             {
               StartMeter = geradeStartPos,
@@ -486,6 +468,7 @@ namespace SoCManager
               Length = length
             };
             erkannteGeraden.Add(neueGerade);
+            SimHub.Logging.Current.Info($"[SoC-Lernphase] Reguläres Ende: Gerade gelernt von {geradeStartPos:F0}m bis {currentPosition:F0}m (Länge: {length:F0}m).");
           }
         }
       }
@@ -689,6 +672,38 @@ namespace SoCManager
       socMode--;
       if (socMode < 0) socMode = 3;
       Thread.Sleep(500);
+    }
+
+    private void VerschmelzeStartZielGerade(double trackLength)
+    {
+      if (erkannteGeraden.Count < 2) return;
+
+      // 1. Finde das Endstück (endet weniger als 25 Meter vor dem Rundenende)
+      var zielEndStueck = erkannteGeraden.FirstOrDefault(g => (trackLength - g.EndMeter) < 25);
+
+      // 2. Finde das Startstück (beginnt weniger als 25 Meter nach dem Rundenstart)
+      var zielStartStueck = erkannteGeraden.FirstOrDefault(g => g.StartMeter < 25);
+
+      // Wenn beide Stücke existieren und es nicht fälschlicherweise dieselbe Gerade ist
+      if (zielEndStueck != null && zielStartStueck != null && zielEndStueck != zielStartStueck)
+      {
+        SimHub.Logging.Current.Info($"[SoC-Lernphase] Start-Ziel-Gerade erkannt! Verschmelze Endstück ({zielEndStueck.Length:F0}m) und Startstück ({zielStartStueck.Length:F0}m).");
+
+        Straight startZielGerade = new Straight()
+        {
+          StartMeter = zielEndStueck.StartMeter, // Startet ganz normal auf der alten Runde
+          EndMeter = zielStartStueck.EndMeter,   // Endet auf der neuen Runde
+          Length = zielEndStueck.Length + zielStartStueck.Length
+        };
+
+        // Altes Stückwerk entfernen und die neue kombinierte Gerade hinzufügen
+        erkannteGeraden.Remove(zielEndStueck);
+        erkannteGeraden.Remove(zielStartStueck);
+        erkannteGeraden.Add(startZielGerade);
+
+        // Listen neu sortieren und Gewichte aktualisieren
+        sortierteGeraden = erkannteGeraden.OrderByDescending(g => g.Length).ToList();
+      }
     }
 
     public System.Windows.Controls.Control GetWPFSettingsControl(PluginManager pluginManager)
