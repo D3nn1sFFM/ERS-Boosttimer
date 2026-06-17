@@ -88,7 +88,9 @@ namespace SoCManager
 
     private double boostbudget = 0;
     private double verbrauchLetzterFrame = 0;
-    private double straightweight = 4; // Optimiert auf Exponent 1.5 für progressive Verteilung
+    private double straightweight = 3.7; // Optimiert auf Exponent 1.5 für progressive Verteilung
+    private enum EnergyMode { charge, boost, balanced };
+    private EnergyMode currentEnergyMode = EnergyMode.balanced;
 
     // CancellationTokenSource, um den Task sauber von außen zu stoppen
     private CancellationTokenSource _cts = new CancellationTokenSource();
@@ -535,23 +537,26 @@ namespace SoCManager
               }
               else if (socMode == 2) // Balanced Mode (Optimierte Plateau-Regelung)
               {
-                if (batPercent >= 80.0)
+                if (batPercent >= 80.0 || currentEnergyMode == EnergyMode.boost)
                 {
                   // STUFE 1: Batterie voll -> Volles Rohr leersaugen!
                   chargeFaktor = maxChargeFaktorVolleBatterie; // Nutzt deine Variable (z.B. 1.4)
+                  currentEnergyMode = EnergyMode.boost;
                 }
-                else if (batPercent < 80.0 && batPercent >= 20.0)
+                else if (batPercent < 80.0 && batPercent >= 10.0 || currentEnergyMode == EnergyMode.balanced)
                 {
                   // STUFE 2: Der normale Rennbetrieb
                   // Erst wenn die Batterie unter 78% fällt, sichern wir das 1.0er Budget ab
                   // Das verhindert das Hin- und Herspringen direkt an der 80%-Marke
                   chargeFaktor = 1.0;
+                  currentEnergyMode = EnergyMode.balanced;
                 }
                 else // batPercent < 20.0
                 {
                   // STUFE 3: Die Notbremse unter 20%
                   // Erst wenn wir wieder über 22% rekuperiert haben, schaltet das System zurück auf 1.0
                   chargeFaktor = 0.8;
+                  currentEnergyMode = EnergyMode.charge;
                 }
 
                 // Sicherheits-Begrenzung (Dynamisch gedeckelt auf deinen Maximalwert)
@@ -626,6 +631,15 @@ namespace SoCManager
               }
 
               break; // Gerade verarbeitet, Schleife abbrechen
+            }
+          }
+          else
+          {
+            if(socMode == 2)
+            {
+              // Wenn wir uns nicht auf der Gerade befinden, aber im Balanced Mode sind, sichern wir das 1.0er Budget ab
+              if ((batPercent < 80.0 || batPercent > 20) && currentEnergyMode != EnergyMode.balanced)
+                currentEnergyMode = EnergyMode.balanced;
             }
           }
         }
