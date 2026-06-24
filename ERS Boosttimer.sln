@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoCManager", "SoCManager\So
 EndProject
 Project("{D954291E-2A0B-460D-934E-DC6B0785DB48}") = "SharedClasses", "SharedClasses\SharedClasses.shproj", "{CDA943C9-5844-4339-9BF9-82C874261660}"
 EndProject
+Project("{54435603-DBB4-11D2-8724-00A0C9A8B90C}") = "SocManagerSetups", "SocManagerSetups\SocManagerSetups.vdproj", "{CF34F970-3592-F550-B8AA-EB0A6A729853}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -23,6 +25,8 @@ Global
 		{248CFDC8-7949-46D1-AC7F-F55F25C54C28}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{248CFDC8-7949-46D1-AC7F-F55F25C54C28}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{248CFDC8-7949-46D1-AC7F-F55F25C54C28}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CF34F970-3592-F550-B8AA-EB0A6A729853}.Debug|Any CPU.ActiveCfg = Debug
+		{CF34F970-3592-F550-B8AA-EB0A6A729853}.Release|Any CPU.ActiveCfg = Release
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

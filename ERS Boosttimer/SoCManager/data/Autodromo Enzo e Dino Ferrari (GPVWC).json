@@ -1,0 +1,41 @@
+{
+  "TrackName": "Autodromo Enzo e Dino Ferrari (GPVWC)",
+  "Straights": [
+    {
+      "StartMeter": 4489.22509765625,
+      "EndMeter": 770.43927001953125,
+      "Length": 1164.1755981445313
+    },
+    {
+      "StartMeter": 3651.299072265625,
+      "EndMeter": 4187.63525390625,
+      "Length": 536.336181640625
+    },
+    {
+      "StartMeter": 940.27081298828125,
+      "EndMeter": 1433.2016601562502,
+      "Length": 492.930847167969
+    },
+    {
+      "StartMeter": 1989.6954345703125,
+      "EndMeter": 2405.51171875,
+      "Length": 415.8162841796875
+    },
+    {
+      "StartMeter": 2557.11572265625,
+      "EndMeter": 2903.0034179687495,
+      "Length": 345.88769531249955
+    },
+    {
+      "StartMeter": 3122.857177734375,
+      "EndMeter": 3447.972900390625,
+      "Length": 325.11572265625
+    },
+    {
+      "StartMeter": 1651.0213623046875,
+      "EndMeter": 1811.0137939453125,
+      "Length": 159.992431640625
+    }
+  ],
+  "SavedHistory": []
+}

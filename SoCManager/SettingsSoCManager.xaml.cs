@@ -323,19 +323,20 @@ namespace SoCManager
       else
       {
         if (button.Name == "btnIncrement")
-          SetBoostKeyButton(args.Key, IncrementKeyCode, button);
+          IncrementKeyCode = SetBoostKeyButton(args.Key, IncrementKeyCode, button);
 
         else if (button.Name == "btnDecrement")
-          SetBoostKeyButton(args.Key, DecrementKeyCode, button);
+          DecrementKeyCode = SetBoostKeyButton(args.Key, DecrementKeyCode, button);
 
         Tweaks();
       }
     }
 
-    private void SetBoostKeyButton(System.Windows.Input.Key key, System.Windows.Input.Key toMapKey, Button button)
+    private System.Windows.Input.Key SetBoostKeyButton(System.Windows.Input.Key key, System.Windows.Input.Key toMapKey, Button button)
     {
       toMapKey = key;
       button.Content = toMapKey.ToString();
+      return toMapKey;
     }
 
     private void Tweaks()

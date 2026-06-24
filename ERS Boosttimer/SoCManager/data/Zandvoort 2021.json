@@ -1,0 +1,72 @@
+{
+  "TrackName": "Zandvoort 2021",
+  "Straights": [
+    {
+      "StartMeter": 3509.744384765625,
+      "EndMeter": 168.3953857421875,
+      "Length": 904.2144775390625,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 909.45379638671875,
+      "EndMeter": 1574.2247314453125,
+      "Length": 664.77093505859375,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 2564.7119140625,
+      "EndMeter": 2972.399169921875,
+      "Length": 407.687255859375,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 1710.1873779296875,
+      "EndMeter": 1938.997314453125,
+      "Length": 228.8099365234375,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 4244.1322358846664,
+      "EndMeter": 220.2977294921875,
+      "Length": 221.72897017002106,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 447.19290161132812,
+      "EndMeter": 626.9808349609375,
+      "Length": 179.78793334960938,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 3234.84716796875,
+      "EndMeter": 3412.23583984375,
+      "Length": 177.388671875,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 2035.213623046875,
+      "EndMeter": 2164.316650390625,
+      "Length": 129.10302734375,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 2312.392578125,
+      "EndMeter": 2409.541748046875,
+      "Length": 97.149169921875,
+      "RekoHistorie": []
+    }
+  ],
+  "SavedHistory": [
+    100.0,
+    100.0,
+    100.0,
+    100.0,
+    100.0,
+    100.0,
+    100.0,
+    100.0,
+    100.0,
+    100.0,
+    100.0
+  ]
+}

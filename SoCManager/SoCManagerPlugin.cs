@@ -222,64 +222,94 @@ namespace SoCManager
       var directInput = new DirectInput();
 
       // 2. Suche nach Controllern/Lenkrädern
-      var deviceInstance = directInput.GetDevices(DeviceClass.GameControl, DeviceEnumerationFlags.AttachedOnly)
-                                      .FirstOrDefault();
+      var deviceInstance = directInput.GetDevices(DeviceClass.GameControl, DeviceEnumerationFlags.AttachedOnly);
 
-      if (deviceInstance == null)
-      {
-        SimHub.Logging.Current.Warn("[Task] Kein kompatibles Gerät gefunden!");
-        return;
-      }
+      // Liste, um alle aktivierten Geräte zu verwalten
+      var activeDevices = new List<Joystick>();
 
-      SimHub.Logging.Current.Info($"[Task] Gerät erfolgreich verbunden: {deviceInstance.InstanceName}");
-
-      // 3. Erstelle und öffne das Gerät
-      var joystick = new Joystick(directInput, deviceInstance.InstanceGuid);
-      joystick.Acquire();
-
-      while (!cancellationToken.IsCancellationRequested)
+      foreach (var instance in deviceInstance)
       {
         try
         {
-          joystick.Poll();
-          var state = joystick.GetCurrentState();
+          var joystick = new Joystick(directInput, instance.InstanceGuid);
 
-          // Buttons auslesen
-          for (int i = 0; i < state.Buttons.Length; i++)
-          {
-            if (state.Buttons[i])
-            {
-              SimHub.Logging.Current.Debug($"[Input] Button {i} gedrückt!");
+          // KORREKTUR 2: Kooperations-Level für Hintergrund-Abfrage setzen 
+          // Das verhindert, dass andere USB-Geräte den Zugriff blockieren
+          joystick.SetCooperativeLevel(new IntPtr(0), CooperativeLevel.Background | CooperativeLevel.NonExclusive);
 
-              if (Settings.SocModeIncremet != null && i == Settings.SocModeIncremet)
-              {
-                IncrementSoCMode(PluginManager, null);
-                SimHub.Logging.Current.Info($"[Input] SoC Mode erhöht: {socMode}");
+          joystick.Acquire();
+          activeDevices.Add(joystick);
 
-              }
-              else if (Settings.SocModeDecremet != null && i == Settings.SocModeDecremet)
-              {
-                DecrementSoCMode(PluginManager, null);
-                SimHub.Logging.Current.Info($"[Input] SoC Mode verringert: {socMode}");
-
-              }
-            }
-          }
+          SimHub.Logging.Current.Info($"[Task] Überwache Gerät: {instance.InstanceName}");
         }
         catch (Exception ex)
         {
-          SimHub.Logging.Current.Error($"[Task-Fehler] Fehler beim Lesen des Geräts: {ex.Message}");
-          break;
+          SimHub.Logging.Current.Error($"[Task] Konnte Gerät {instance.InstanceName} nicht öffnen: {ex.Message}");
         }
-
-        // Wichtig: Kurze Pause, um die CPU im Hintergrund-Thread zu entlasten
-        // Wir nutzen Thread.Sleep, da wir uns in einem synchronen Kontext innerhalb des Tasks befinden
-        Thread.Sleep(10);
       }
-      // 5. Aufräumen, wenn die Schleife verlassen wird
-      joystick.Unacquire();
-      joystick.Dispose();
+
+      if (activeDevices.Count == 0)
+      {
+        SimHub.Logging.Current.Warn("[Task] Keine kompatiblen Geräte gefunden!");
+        return;
+      }
+
+      while (!cancellationToken.IsCancellationRequested)
+      {
+        foreach (var joystick in activeDevices)
+        {
+          if(!joystick.Information.InstanceName.Equals(Settings.SocModeIncrementDevice) || !joystick.Information.InstanceName.Equals(Settings.SocModeDecrementDevice))
+            continue;
+
+          try
+          {
+            joystick.Poll();
+            var state = joystick.GetCurrentState();
+
+            // Buttons auslesen
+            for (int i = 0; i < state.Buttons.Length; i++)
+            {
+              if (state.Buttons[i])
+              {
+                SimHub.Logging.Current.Debug($"[Input] Button {i} gedrückt!");
+
+                if (Settings.SocModeIncremet != null && i == Settings.SocModeIncremet)
+                {
+                  IncrementSoCMode(PluginManager, null);
+                  SimHub.Logging.Current.Info($"[Input] SoC Mode erhöht: {socMode}");
+                }
+                else if (Settings.SocModeDecremet != null && i == Settings.SocModeDecremet)
+                {
+                  DecrementSoCMode(PluginManager, null);
+                  SimHub.Logging.Current.Info($"[Input] SoC Mode verringert: {socMode}");
+                }
+              }
+            }
+          }
+          catch (Exception ex)
+          {
+            SimHub.Logging.Current.Error($"[Task-Fehler] Fehler beim Lesen des Geräts: {ex.Message}");
+            break;
+          }
+
+          // Wichtig: Kurze Pause, um die CPU im Hintergrund-Thread zu entlasten
+          // Wir nutzen Thread.Sleep, da wir uns in einem synchronen Kontext innerhalb des Tasks befinden
+          Thread.Sleep(10);
+        }
+      }
+
+      foreach (var joystick in activeDevices)
+      {
+        // 5. Aufräumen, wenn die Schleife verlassen wird
+        joystick.Unacquire();
+        joystick.Dispose();
+
+      }
       directInput.Dispose();
+
+      // Wichtig: Kurze Pause, um die CPU im Hintergrund-Thread zu entlasten
+      // Wir nutzen Thread.Sleep, da wir uns in einem synchronen Kontext innerhalb des Tasks befinden
+      Thread.Sleep(10);
     }
 
     private void TriggerMappingWechsel(System.Windows.Input.Key key, bool wirdBoostGesendet)
@@ -491,7 +521,6 @@ namespace SoCManager
       else
         learning = false;
     }
-
 
     private void EnergyManagement()
     {
