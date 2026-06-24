@@ -33,7 +33,7 @@ namespace SoCManager
       }
     }
 
-    private static double batterieVorher = 2000000; // Startwert (voll in Joule)
+    private static double batterieVorher = 1500000; // Startwert (voll in Joule)
     private double geladenRunde = 0;
     private double entladenRunde = 0;
     private static int lastLap = -1;
@@ -65,6 +65,7 @@ namespace SoCManager
     private bool boosting = false;
     private bool outLapIgnored = false;
     private bool learning = false;
+    public static bool blockLoad;
 
     // ---- NEU: Einstellbarer Maximal-Faktor für volle Batterie ----
     // Hier kannst du den Wert ganz bequem im Code anpassen (z.B. 1.25, 1.35, etc.)
@@ -88,9 +89,12 @@ namespace SoCManager
 
     private double boostbudget = 0;
     private double verbrauchLetzterFrame = 0;
-    private double straightweight = 3.7; // Optimiert auf Exponent 1.5 für progressive Verteilung
+    private double straightweight = 3.5; // Optimiert auf Exponent 1.5 für progressive Verteilung
     private enum EnergyMode { charge, boost, balanced };
     private EnergyMode currentEnergyMode = EnergyMode.balanced;
+
+    private Straight letzteGeradeFuerRekoTracking = null;
+    private double rekoAufAktuellerBremsphase = 0;
 
     // CancellationTokenSource, um den Task sauber von außen zu stoppen
     private CancellationTokenSource _cts = new CancellationTokenSource();
@@ -114,7 +118,8 @@ namespace SoCManager
 
         if (inPit == 1)
         {
-          Settings = this.ReadCommonSettings("SocManager", () => new SoCManagerSettings());
+          if(!blockLoad)
+            Settings = this.ReadCommonSettings("SocManager", () => new SoCManagerSettings());
           // SPEICHERN BEIM EINFAHREN IN DIE BOX ----
           // Wir speichern nur, wenn das Plugin bereits initialisiert war, um Überschreiben beim Connecten zu verhindern
           if (initialized && (!lernPhase || (lernPhase && erkannteGeraden.Count > 0)))
@@ -433,7 +438,16 @@ namespace SoCManager
         verbrauchAufAktuellerGerade += verbrauchInDiesemFrame;
       }
       else if (diffEnergie > 0)
-        geladenRunde += diffEnergie * 100;
+      {
+        double geladenInDiesemFrame = diffEnergie * 100;
+        geladenRunde += geladenInDiesemFrame;
+
+        // Wenn wir uns im Bremsbereich nach einer Geraden befinden, sammeln wir den Wert
+        if (letzteGeradeFuerRekoTracking != null)
+        {
+          rekoAufAktuellerBremsphase += geladenInDiesemFrame;
+        }
+      }
 
       batterieVorher = chargeFraction;
     }
@@ -478,6 +492,7 @@ namespace SoCManager
         learning = false;
     }
 
+
     private void EnergyManagement()
     {
       bool darfBoosten = false;
@@ -507,15 +522,31 @@ namespace SoCManager
 
           if (autoIstAufGerade)
           {
-            // WECHSEL AUF EINE NEUE GERADE
+            // WECHSEL AUF EINE NEUE GERADE (Triggert exakt einmal beim Befahren)
             if (letzteGeradenID != g.StartMeter)
             {
-              // BUDGET-ROLL-OVER: Nur echtes, unverfälschtes Sparen mitnehmen
+              // ---- VORHERIGE BREMSPHASE AUSWERTEN ----
+              if (letzteGeradeFuerRekoTracking != null && rekoAufAktuellerBremsphase > 0)
+              {
+                letzteGeradeFuerRekoTracking.RekoHistorie.Add(rekoAufAktuellerBremsphase);
+
+                // Auf 5 Einträge begrenzen
+                if (letzteGeradeFuerRekoTracking.RekoHistorie.Count > 5)
+                  letzteGeradeFuerRekoTracking.RekoHistorie.RemoveAt(0);
+
+                SimHub.Logging.Current.Debug($"[SoC-Reko] Gerade ab {letzteGeradeFuerRekoTracking.StartMeter:F0}m trackte danach {rekoAufAktuellerBremsphase:F2}% Reko. (Schnitt: {letzteGeradeFuerRekoTracking.RekoHistorie.Average():F2}%)");
+              }
+
+              // BUDGET-ROLL-OVER: Nur echtes, unverfälschtes Sparen von der letzten Gerade mitnehmen
               if (letzteGeradenID != -1 && verbrauchAufAktuellerGerade < letztesMaximalesBudget)
               {
                 double ersparnis = letztesMaximalesBudget - verbrauchAufAktuellerGerade;
                 gespartesBudgetInDieserRunde += ersparnis;
               }
+
+              // Variablen zurücksetzen für die neue Gerade & neue Bremsphase
+              rekoAufAktuellerBremsphase = 0;
+              letzteGeradeFuerRekoTracking = g;
 
               verbrauchAufAktuellerGerade = 0;
               verbrauchInDiesemFrame = 0;
@@ -524,42 +555,41 @@ namespace SoCManager
               budgetFuerDieseGeradeAufgebraucht = false;
             }
 
-            if (socMode > 0)
+            if (gesamtGewichtErlaubterGeraden > 0)
             {
+              // 1. ANTEILE DER GERADE BERECHNEN (Jetzt ganz am Anfang, damit für alles verfügbar!)
+              double individuellesGewicht = Math.Pow(g.Length, straightweight);
+              double laengenAnteil = individuellesGewicht / gesamtGewichtErlaubterGeraden;
+
               double temporaeresRundenBudget = aktuellesRundenBudget;
               double chargeFaktor = 1.0;
 
+              // 2. MODUS-ABHÄNGIGE BERECHNUNG DES CHARGE-FAKTORS
               if (socMode == 3) // Hotlap
               {
                 double erwarteteRekuperation = (rekuperationsHistorie.Count > 0) ? rekuperationsHistorie.Average() : 20.0;
                 temporaeresRundenBudget = batPercent + erwarteteRekuperation;
                 chargeFaktor = 1.0;
               }
-              else if (socMode == 2) // Balanced Mode (Optimierte Plateau-Regelung)
+              else if (socMode == 2) // Balanced Mode (Deine optimierte State-Machine)
               {
-                if (batPercent >= 80.0 || currentEnergyMode == EnergyMode.boost)
+                if (batPercent >= 75.0 || currentEnergyMode == EnergyMode.boost)
                 {
-                  // STUFE 1: Batterie voll -> Volles Rohr leersaugen!
-                  chargeFaktor = maxChargeFaktorVolleBatterie; // Nutzt deine Variable (z.B. 1.4)
+                  chargeFaktor = maxChargeFaktorVolleBatterie;
                   currentEnergyMode = EnergyMode.boost;
                 }
-                else if (batPercent < 80.0 && batPercent >= 10.0 || currentEnergyMode == EnergyMode.balanced)
+                else if ((batPercent < 75.0 && batPercent >= 10.0) || currentEnergyMode == EnergyMode.balanced)
                 {
-                  // STUFE 2: Der normale Rennbetrieb
-                  // Erst wenn die Batterie unter 78% fällt, sichern wir das 1.0er Budget ab
-                  // Das verhindert das Hin- und Herspringen direkt an der 80%-Marke
                   chargeFaktor = 1.0;
                   currentEnergyMode = EnergyMode.balanced;
                 }
-                else // batPercent < 20.0
+                else // Notbremse
                 {
-                  // STUFE 3: Die Notbremse unter 20%
-                  // Erst wenn wir wieder über 22% rekuperiert haben, schaltet das System zurück auf 1.0
-                  chargeFaktor = 0.8;
+                  chargeFaktor = 0.7;
                   currentEnergyMode = EnergyMode.charge;
                 }
 
-                // Sicherheits-Begrenzung (Dynamisch gedeckelt auf deinen Maximalwert)
+                // Sicherheits-Begrenzung des Faktors
                 chargeFaktor = Math.Min(maxChargeFaktorVolleBatterie, Math.Max(0.40, chargeFaktor));
               }
               else if (socMode == 1) // Charge
@@ -567,89 +597,111 @@ namespace SoCManager
                 chargeFaktor = 0.8;
               }
 
-              if (gesamtGewichtErlaubterGeraden > 0)
+              // 3. BASIS-BUDGET ERMITTELN
+              double basisBudgetFuerDieseGerade = temporaeresRundenBudget * laengenAnteil;
+              double maximalesBudgetFuerDieseGerade = (basisBudgetFuerDieseGerade + gespartesBudgetInDieserRunde) * chargeFaktor;
+
+              // 4. PRÄDIKTIVES FEATURE (Nur im Balanced-Mode bei hoher Batterie)
+              // 4. PRÄDIKTIVES FEATURE (Optimiert mit intelligentem Fallback)
+              if (socMode == 2 && currentEnergyMode == EnergyMode.boost)
               {
-                double individuellesGewicht = Math.Pow(g.Length, straightweight);
-                double laengenAnteil = individuellesGewicht / gesamtGewichtErlaubterGeraden;
-                double basisBudgetFuerDieseGerade = temporaeresRundenBudget * laengenAnteil;
+                double erwarteteRekoNachDieserGerade = 0;
 
-                // Maximales Budget für DIESE Gerade ermitteln
-                double maximalesBudgetFuerDieseGerade = (basisBudgetFuerDieseGerade + gespartesBudgetInDieserRunde) * chargeFaktor;
-                letztesMaximalesBudget = maximalesBudgetFuerDieseGerade;
-
-                // 1. SCHRITT: Sofortige harte Verriegelung, wenn verbraucht
-                if (verbrauchAufAktuellerGerade >= maximalesBudgetFuerDieseGerade)
+                if (g.RekoHistorie != null && g.RekoHistorie.Count > 0)
                 {
-                  budgetFuerDieseGeradeAufgebraucht = true;
-                }
-
-                // 2. SCHRITT: PUSH-TO-PASS / DRIVER INTENT (Nur wenn NICHT aufgebraucht und System nicht eh schon boostet)
-                if (!letzterBefehlWarBoost && verbrauchInDiesemFrame > 0.001 && !budgetFuerDieseGeradeAufgebraucht)
-                {
-                  if (socMode == 3)
-                  {
-                    temporaeresRundenBudget += verbrauchInDiesemFrame;
-                    maximalesBudgetFuerDieseGerade = ((temporaeresRundenBudget * laengenAnteil) + gespartesBudgetInDieserRunde) * chargeFaktor;
-                  }
-                  else
-                  {
-                    aktuellesRundenBudget += verbrauchInDiesemFrame;
-                    maximalesBudgetFuerDieseGerade = ((aktuellesRundenBudget * laengenAnteil) + gespartesBudgetInDieserRunde) * chargeFaktor;
-                  }
-                  letztesMaximalesBudget = maximalesBudgetFuerDieseGerade;
-                }
-
-                // 3. SCHRITT: Boost-Zuweisung auswerten
-                bool istStartZielGerade = g.StartMeter > g.EndMeter;
-
-                if (istStartZielGerade)
-                {
-                  if (!budgetFuerDieseGeradeAufgebraucht && verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade)
-                    darfBoosten = true;
-                  else
-                    darfBoosten = false;
+                  // Option A: Wir haben echte Daten aus den Vorrunden
+                  erwarteteRekoNachDieserGerade = g.RekoHistorie.Average();
                 }
                 else
                 {
-                  double maximalesRundenBudgetVerfuegbar = (temporaeresRundenBudget + gespartesBudgetInDieserRunde) * chargeFaktor;
+                  // Option B: Kaltstart! Wir schätzen die Reko basierend auf der Geradenlänge.
+                  // Wenn die Runde im Schnitt 15% rekuperiert und diese Gerade 30% der Strecke ausmacht,
+                  // erwarten wir hier grob: 15% * 0.30 * 1.5 (Faktor, da lange Geraden oft härtere Bremszonen haben)
+                  double geschätzteRundenReko = (rekuperationsHistorie.Count > 0) ? rekuperationsHistorie.Average() : 15.0;
+                  erwarteteRekoNachDieserGerade = geschätzteRundenReko * laengenAnteil * 1.5;
 
-                  if (!budgetFuerDieseGeradeAufgebraucht &&
-                      verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade &&
-                      verbrauchInAktuellerRunde < maximalesRundenBudgetVerfuegbar)
-                  {
-                    darfBoosten = true;
-                  }
-                  else
-                  {
-                    budgetFuerDieseGeradeAufgebraucht = true;
-                    darfBoosten = false;
-                  }
+                  // Sicherheitsdeckel: Nicht mehr als 10% im ersten Versuch schätzen
+                  erwarteteRekoNachDieserGerade = Math.Min(10.0, erwarteteRekoNachDieserGerade);
                 }
 
-                // Live-Budgetanzeige für SimHub berechnen
-                boostbudget = Math.Max(0, maximalesBudgetFuerDieseGerade - verbrauchAufAktuellerGerade);
+                // Wenn das geplante Budget kleiner ist als das, was wir (echt oder geschätzt) rekuperieren, anheben!
+                if (maximalesBudgetFuerDieseGerade < erwarteteRekoNachDieserGerade)
+                {
+                  maximalesBudgetFuerDieseGerade = erwarteteRekoNachDieserGerade;
+                  SimHub.Logging.Current.Debug($"[SoC-Predictive] Akku voll ({batPercent:F1}%). Erhöhe Budget auf Reko-Wert ({erwarteteRekoNachDieserGerade:F2}%). Datentyp: {(g.RekoHistorie.Count > 0 ? "ECHT" : "SCHÄTZUNG")}");
+                }
               }
 
-              break; // Gerade verarbeitet, Schleife abbrechen
+              letztesMaximalesBudget = maximalesBudgetFuerDieseGerade;
+
+              // 5. SCHRITT 1: Sofortige harte Verriegelung, wenn verbraucht
+              if (verbrauchAufAktuellerGerade >= maximalesBudgetFuerDieseGerade)
+              {
+                budgetFuerDieseGeradeAufgebraucht = true;
+              }
+
+              // 6. SCHRITT 2: PUSH-TO-PASS / DRIVER INTENT
+              if (!letzterBefehlWarBoost && verbrauchInDiesemFrame > 0.001 && !budgetFuerDieseGeradeAufgebraucht)
+              {
+                if (socMode == 3)
+                {
+                  temporaeresRundenBudget += verbrauchInDiesemFrame;
+                  maximalesBudgetFuerDieseGerade = ((temporaeresRundenBudget * laengenAnteil) + gespartesBudgetInDieserRunde) * chargeFaktor;
+                }
+                else
+                {
+                  aktuellesRundenBudget += verbrauchInDiesemFrame;
+                  maximalesBudgetFuerDieseGerade = ((aktuellesRundenBudget * laengenAnteil) + gespartesBudgetInDieserRunde) * chargeFaktor;
+                }
+                letztesMaximalesBudget = maximalesBudgetFuerDieseGerade;
+              }
+
+              // 7. SCHRITT 3: Boost-Zuweisung auswerten
+              bool istStartZielGerade = g.StartMeter > g.EndMeter;
+
+              if (istStartZielGerade)
+              {
+                if (!budgetFuerDieseGeradeAufgebraucht && verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade)
+                  darfBoosten = true;
+                else
+                  darfBoosten = false;
+              }
+              else
+              {
+                double maximalesRundenBudgetVerfuegbar = (temporaeresRundenBudget + gespartesBudgetInDieserRunde) * chargeFaktor;
+
+                if (!budgetFuerDieseGeradeAufgebraucht &&
+                    verbrauchAufAktuellerGerade < maximalesBudgetFuerDieseGerade &&
+                    verbrauchInAktuellerRunde < maximalesRundenBudgetVerfuegbar)
+                {
+                  darfBoosten = true;
+                }
+                else
+                {
+                  budgetFuerDieseGeradeAufgebraucht = true;
+                  darfBoosten = false;
+                }
+              }
+
+              // Live-Budgetanzeige für SimHub berechnen
+              boostbudget = Math.Max(0, maximalesBudgetFuerDieseGerade - verbrauchAufAktuellerGerade);
             }
+
+            break; // Gerade verarbeitet, Schleife abbrechen
           }
           else
           {
-            if(socMode == 2)
+            // Wenn wir uns nicht auf der Gerade befinden (also in der Kurve/Bremsphase)
+            if (socMode == 2)
             {
-              // Wenn wir uns nicht auf der Gerade befinden, aber im Balanced Mode sind, sichern wir das 1.0er Budget ab
-              if ((batPercent < 80.0 || batPercent > 20) && currentEnergyMode != EnergyMode.balanced)
+              if ((batPercent < 75.0 && batPercent > 10.0) && currentEnergyMode != EnergyMode.balanced)
                 currentEnergyMode = EnergyMode.balanced;
             }
           }
         }
       }
 
-      // Wenn das Budget unter 0 fällt, Boost rigoros kappen
-      if (boostbudget <= 0)
-        darfBoosten = false;
-
-      // ZUSTANDS-SYNCHRONISIERUNG
+      // ZUSTANDS-SYNCHRONISIERUNG (Dein originaler Abschluss der Methode ab hier)
       if (!darfBoosten)
       {
         boosting = false;
@@ -661,15 +713,14 @@ namespace SoCManager
         boosting = true;
       }
 
-      // FLANKENSTEUERUNG: Verhindert Tastatur-Spamming in Kurven!
       if (boosting && !letzterBefehlWarBoost && pedalPosition >= 99)
       {
-        letzterBefehlWarBoost = true; // Synchron absichern
+        letzterBefehlWarBoost = true;
         TriggerMappingWechsel(Settings.IncrementButton, true);
       }
       else if (!boosting || pedalPosition < 99)
       {
-        letzterBefehlWarBoost = false; // Synchron absichern
+        letzterBefehlWarBoost = false;
         TriggerMappingWechsel(Settings.DecrementButton, false);
       }
     }

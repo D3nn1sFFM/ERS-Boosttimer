@@ -9,6 +9,8 @@ namespace SharedClasses
     public double StartMeter { get; set; }
     public double EndMeter { get; set; }
     public double Length { get; set; }
-    public int Order { get; set; }
+
+    // ---- NEU: Die letzten 5 Rekuperationswerte genau NACH dieser Geraden ----
+    public List<double> RekoHistorie { get; set; } = new List<double>();
   }
 }

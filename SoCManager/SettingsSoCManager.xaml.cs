@@ -353,6 +353,7 @@ namespace SoCManager
 
     private void BtnApply_Click(object sender, RoutedEventArgs e)
     {
+      SoCManagerPlugin.blockLoad = true;
       Plugin.Settings.IncrementButton = IncrementKeyCode;
       Plugin.Settings.DecrementButton = DecrementKeyCode;
       Plugin.Settings.SocModeIncremet = SocModeIncrement;
@@ -360,9 +361,13 @@ namespace SoCManager
       Plugin.Settings.SocModeIncrementDevice = SocModeIncrementDevice;
       Plugin.Settings.SocModeDecrementDevice = SocModeDecrementDevice;
 
+      Plugin.SaveCommonSettings("SocManager", Plugin.Settings);
+
       BtnApply.Content = "Applied";
       BtnApply.IsEnabled = false;
       BtnRevert.IsEnabled = false;
+
+      SoCManagerPlugin.blockLoad = false;
     }
 
     private void BtnRevert_Click(object sender, RoutedEventArgs e)
