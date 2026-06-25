@@ -1,28 +1,12 @@
-﻿using System;
+﻿using Ownskit.Utils;
+using SharedClasses;
+using SharpDX.DirectInput;
+using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Runtime;
-using System.Runtime.CompilerServices;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
-using Newtonsoft.Json;
-using Ownskit.Utils;
-using SharedClasses;
-using SharpDX.DirectInput;
-using SimHub.Plugins;
-using static System.Runtime.CompilerServices.RuntimeHelpers;
-using static Ownskit.Utils.InterceptKeys;
 
 namespace SoCManager
 {
@@ -49,6 +33,8 @@ namespace SoCManager
     private bool escape = false;
 
     private Button activeButton = null;
+
+    private DeviceManager deviceManager = new DeviceManager();
     public SettingsSoCManager()
     {
       InitializeComponent();
@@ -102,34 +88,8 @@ namespace SoCManager
           Listener.KeyDown += KeyEvent;
         });
         
-        var directInput = new DirectInput();
-
-        // 2. Suche nach Controllern/Lenkrädern
-        var deviceInstance = directInput.GetDevices(DeviceClass.GameControl, DeviceEnumerationFlags.AttachedOnly);
-
         // Liste, um alle aktivierten Geräte zu verwalten
-        var activeDevices = new List<Joystick>();
-
-        foreach (var instance in deviceInstance)
-        {
-          try
-          {
-            var joystick = new Joystick(directInput, instance.InstanceGuid);
-
-            // KORREKTUR 2: Kooperations-Level für Hintergrund-Abfrage setzen 
-            // Das verhindert, dass andere USB-Geräte den Zugriff blockieren
-            joystick.SetCooperativeLevel(new IntPtr(0), CooperativeLevel.Background | CooperativeLevel.NonExclusive);
-
-            joystick.Acquire();
-            activeDevices.Add(joystick);
-
-            SimHub.Logging.Current.Info($"[Task] Überwache Gerät: {instance.InstanceName}");
-          }
-          catch (Exception ex)
-          {
-            SimHub.Logging.Current.Error($"[Task] Konnte Gerät {instance.InstanceName} nicht öffnen: {ex.Message}");
-          }
-        }
+        var activeDevices = deviceManager.GetAllDevices();
 
         if (activeDevices.Count == 0)
         {
@@ -223,7 +183,6 @@ namespace SoCManager
 
           if (buttonDetected == true)
             break;
-
         }
 
         button.Dispatcher.Invoke(() =>
@@ -240,9 +199,8 @@ namespace SoCManager
           // 5. Aufräumen, wenn die Schleife verlassen wird
           joystick.Unacquire();
           joystick.Dispose();
-
         }
-        directInput.Dispose();
+        deviceManager.DirectInput.Dispose();
         Tweaks();
       }
       catch(Exception ex)
@@ -250,7 +208,6 @@ namespace SoCManager
         SimHub.Logging.Current.Error($"[Task-Fehler] Unerwarteter Fehler: {ex.Message}");
         button.Dispatcher.Invoke(() => { button.IsEnabled = true; });
       }
-
     }
 
     private void CheckEscape(object sender, RawKeyEventArgs args)

@@ -101,6 +101,8 @@ namespace SoCManager
 
     public SoCManagerSettings Settings;
 
+    private DeviceManager deviceManager = new DeviceManager();
+
     public void DataUpdate(PluginManager pluginManager, ref GameData data)
     {
       try
@@ -212,67 +214,77 @@ namespace SoCManager
 
     private void ReadControllerInput(CancellationToken cancellationToken)
     {
-      var directInput = new DirectInput();
-
-      // 2. Suche nach Controllern/Lenkrädern
-      var deviceInstance = directInput.GetDevices(DeviceClass.GameControl, DeviceEnumerationFlags.AttachedOnly)
-                                      .FirstOrDefault();
-
-      if (deviceInstance == null)
+      try
       {
-        SimHub.Logging.Current.Warn("[Task] Kein kompatibles Gerät gefunden!");
-        return;
-      }
-
-      SimHub.Logging.Current.Info($"[Task] Gerät erfolgreich verbunden: {deviceInstance.InstanceName}");
-
-      // 3. Erstelle und öffne das Gerät
-      var joystick = new Joystick(directInput, deviceInstance.InstanceGuid);
-      joystick.Acquire();
-
-      while (!cancellationToken.IsCancellationRequested)
-      {
-        try
+        var deviceNames = new List<string>
         {
-          joystick.Poll();
-          var state = joystick.GetCurrentState();
+          Settings.SocModeIncrementDevice,
+          Settings.SocModeDecrementDevice
+        };
+        var activeDevices = deviceManager.GetFilteredDevices(deviceNames);
 
-          // Buttons auslesen
-          for (int i = 0; i < state.Buttons.Length; i++)
+        if (activeDevices.Count == 0)
+        {
+          SimHub.Logging.Current.Warn("[Task] Keine kompatiblen Geräte gefunden!");
+          return;
+        }
+
+        SimHub.Logging.Current.Info($"[Task] Gerät erfolgreich verbunden: {deviceInstance.InstanceName}");
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+          foreach (var device in activeDevices)
           {
-            if (state.Buttons[i])
+            try
             {
-              SimHub.Logging.Current.Debug($"[Input] Button {i} gedrückt!");
+              device.Poll();
+              var state = device.GetCurrentState();
 
-              if (Settings.SocModeIncremet != null && i == Settings.SocModeIncremet)
+              // Buttons auslesen
+              for (int i = 0; i < state.Buttons.Length; i++)
               {
-                IncrementSoCMode(PluginManager, null);
-                SimHub.Logging.Current.Info($"[Input] SoC Mode erhöht: {socMode}");
+                if (state.Buttons[i])
+                {
+                  SimHub.Logging.Current.Debug($"[Input] Button {i} gedrückt!");
 
-              }
-              else if (Settings.SocModeDecremet != null && i == Settings.SocModeDecremet)
-              {
-                DecrementSoCMode(PluginManager, null);
-                SimHub.Logging.Current.Info($"[Input] SoC Mode verringert: {socMode}");
+                  if (Settings.SocModeIncremet != null && i == Settings.SocModeIncremet && device.Information.InstanceName.Equals(Settings.SocModeIncrementDevice))
+                  {
+                    IncrementSoCMode(PluginManager, null);
+                    SimHub.Logging.Current.Info($"[Input] SoC Mode erhöht: {socMode}");
 
+                  }
+                  else if (Settings.SocModeDecremet != null && i == Settings.SocModeDecremet && device.Information.InstanceName.Equals(Settings.SocModeDecrementDevice))
+                  {
+                    DecrementSoCMode(PluginManager, null);
+                    SimHub.Logging.Current.Info($"[Input] SoC Mode verringert: {socMode}");
+                  }
+                }
               }
             }
+            catch (Exception ex)
+            {
+              SimHub.Logging.Current.Error($"[Task-Fehler] Fehler beim Lesen des Geräts: {ex.Message}");
+              break;
+            }
+
+            // Wichtig: Kurze Pause, um die CPU im Hintergrund-Thread zu entlasten
+            // Wir nutzen Thread.Sleep, da wir uns in einem synchronen Kontext innerhalb des Tasks befinden
+            Thread.Sleep(10);
           }
         }
-        catch (Exception ex)
-        {
-          SimHub.Logging.Current.Error($"[Task-Fehler] Fehler beim Lesen des Geräts: {ex.Message}");
-          break;
-        }
 
-        // Wichtig: Kurze Pause, um die CPU im Hintergrund-Thread zu entlasten
-        // Wir nutzen Thread.Sleep, da wir uns in einem synchronen Kontext innerhalb des Tasks befinden
-        Thread.Sleep(10);
+        foreach (var joystick in activeDevices)
+        {
+          // 5. Aufräumen, wenn die Schleife verlassen wird
+          joystick.Unacquire();
+          joystick.Dispose();
+        }
+        deviceManager.DirectInput.Dispose();
       }
-      // 5. Aufräumen, wenn die Schleife verlassen wird
-      joystick.Unacquire();
-      joystick.Dispose();
-      directInput.Dispose();
+      catch (Exception ex)
+      {
+        SimHub.Logging.Current.Error($"[Task-Fehler] Unerwarteter Fehler im Controller-Task: {ex.Message}");
+      }
     }
 
     private void TriggerMappingWechsel(System.Windows.Input.Key key, bool wirdBoostGesendet)
@@ -285,7 +297,10 @@ namespace SoCManager
         Thread.Sleep(50); // Hier drin völlig harmlos, da im Hintergrund!
         InputManagerCS.Keyboard.KeyUp(winFormsKey);
       }
-      catch { }
+      catch (Exception ex)
+      {
+        SimHub.Logging.Current.Error($"[Task-Fehler] Fehler beim Auslösen der Mapping-Wechsel: {ex.Message}");
+      }
     }
 
     private void CheckInitialization(double chargeFraction)
