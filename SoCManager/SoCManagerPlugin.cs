@@ -12,6 +12,7 @@ using GameReaderCommon;
 using SharedClasses;
 using SharpDX.DirectInput;
 using SimHub.Plugins;
+using SimHub.Plugins.Devices.Registry.RacingFuelAcademy;
 
 namespace SoCManager
 {
@@ -100,6 +101,8 @@ namespace SoCManager
     private CancellationTokenSource _cts = new CancellationTokenSource();
     private Task controllerTask;
 
+    private List<SocMode> modes;
+
     public string LeftMenuTitle => "rFactor 2 Hybrid Manager";
     public ImageSource PictureIcon => this.ToIcon(Properties.Resources.sdkmenuicon);
 
@@ -108,6 +111,7 @@ namespace SoCManager
     public SoCManagerSettings Settings;
 
     private DeviceManager deviceManager = new DeviceManager();
+    bool pitExit;
 
     public void DataUpdate(PluginManager pluginManager, ref GameData data)
     {
@@ -120,6 +124,7 @@ namespace SoCManager
 
         if (inPit == 1)
         {
+          pitExit = true;
           if(!blockLoad)
             Settings = this.ReadCommonSettings("SocManager", () => new SoCManagerSettings());
           // SPEICHERN BEIM EINFAHREN IN DIE BOX ----
@@ -157,6 +162,11 @@ namespace SoCManager
           return;
         }
 
+        if (pitExit) 
+        { 
+          socMode = Settings.DefaultMode.Mode;
+          pitExit = false;
+        }
         // 2. AKTUELLE DATEN AUS RFACTOR 2 HOLEN
         // Holt den Prozentwert (0.0 bis 1.0)
 
@@ -168,6 +178,8 @@ namespace SoCManager
         trackName = (string)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.TrackId"); // Eindeutiger Streckenname
 
         double chargeFraction = Math.Round((double)pluginManager.GetPropertyValue("DataCorePlugin.GameRawData.CurrentPlayerTelemetry.mBatteryChargeFraction"),4);
+
+        
 
         CheckInitialization(chargeFraction);
        

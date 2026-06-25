@@ -1,8 +1,10 @@
 ﻿using Ownskit.Utils;
 using SharedClasses;
 using SharpDX.DirectInput;
+using SimHub.Plugins;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -35,6 +37,7 @@ namespace SoCManager
     private Button activeButton = null;
 
     private DeviceManager deviceManager = new DeviceManager();
+    private readonly List<SocMode> _modes;
     public SettingsSoCManager()
     {
       InitializeComponent();
@@ -43,11 +46,21 @@ namespace SoCManager
     public SettingsSoCManager(SoCManagerPlugin plugin) : this()
     {
       Plugin = plugin;
-      
+      _modes = new List<SocMode>
+      {
+        new SocMode { Mode = 0, Name = "OFF", Value = 0 },
+        new SocMode { Mode = 1, Name = "Charge", Value = 0.8 },
+        new SocMode { Mode = 2, Name = "Balanced", Value = 1 },
+        new SocMode { Mode = 3, Name = "Hotlap", Value = 1 }
+      };
     }
 
     private void Main_Loaded(object sender, RoutedEventArgs e)
     {
+      cbDefaultMode.ItemsSource = _modes;
+      cbDefaultMode.DisplayMemberPath = "Name";
+      cbDefaultMode.SelectedValuePath = "Mode";
+
       LoadSettings();
       BtnApply.Content = "Applied";
     }
@@ -64,6 +77,15 @@ namespace SoCManager
       btnIncrementSoc.Content = $"Button: {SocModeIncrementDevice} - {SocModeIncrement}";
       SocModeDecrement = Plugin.Settings.SocModeDecremet ?? 0;
       btnDecrementSoc.Content = $"Button: {SocModeDecrementDevice} - {SocModeDecrement}";
+
+      var targetModeValue = Plugin.Settings.DefaultMode != null
+      ? Plugin.Settings.DefaultMode.Mode
+      : 0; // Fallback auf 0, wenn null
+
+      // 2. Suche das EXAKTE Objekt direkt AUS der ItemsSource der ComboBox
+      var objectFromList = _modes.FirstOrDefault(x => x.Mode == targetModeValue);
+
+      cbDefaultMode.SelectedItem = objectFromList;
 
       BtnApply.IsEnabled = false;
       BtnRevert.IsEnabled = false;
@@ -319,6 +341,8 @@ namespace SoCManager
       Plugin.Settings.SocModeIncrementDevice = SocModeIncrementDevice;
       Plugin.Settings.SocModeDecrementDevice = SocModeDecrementDevice;
 
+      Plugin.Settings.DefaultMode = cbDefaultMode.SelectedItem as SocMode ?? new SocMode { Mode = 0, Name = "OFF", Value = 0 };
+
       Plugin.SaveCommonSettings("SocManager", Plugin.Settings);
 
       BtnApply.Content = "Applied";
@@ -333,6 +357,11 @@ namespace SoCManager
       LoadSettings();
 
       BtnApply.Content = "Reset";
+    }
+
+    private void cbDefaultMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+      Tweaks();
     }
   }
 }

@@ -15,5 +15,7 @@ namespace SharedClasses
     public int? SocModeIncremet { get; set; } = 1;
     public string SocModeDecrementDevice { get; set; }  
     public int? SocModeDecremet { get; set; } = 2;
+
+    public SocMode DefaultMode { get; set; } = new SocMode() { Mode = 0, Name = "OFF", Value = 0 };
   }
 }
