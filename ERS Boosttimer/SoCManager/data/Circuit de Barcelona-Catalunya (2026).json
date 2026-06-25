@@ -1,0 +1,60 @@
+{
+  "TrackName": "Circuit de Barcelona-Catalunya (2026)",
+  "Straights": [
+    {
+      "StartMeter": 3729.6220703124995,
+      "EndMeter": 3795.0341796874995,
+      "Length": 65.412109375,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 3582.92236328125,
+      "EndMeter": 3702.3935546875,
+      "Length": 119.47119140625,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 2209.323486328125,
+      "EndMeter": 2457.6025390625,
+      "Length": 248.279052734375,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 1715.5084228515625,
+      "EndMeter": 2034.0595703124998,
+      "Length": 318.55114746093727,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 3890.0,
+      "EndMeter": 4350.0,
+      "Length": 460.0,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 916.90478515625,
+      "EndMeter": 1612.0118408203125,
+      "Length": 695.1070556640625,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 4432.4210505485535,
+      "EndMeter": 717.3255615234375,
+      "Length": 938.904510974884,
+      "RekoHistorie": []
+    },
+    {
+      "StartMeter": 2545.432861328125,
+      "EndMeter": 3384.879150390625,
+      "Length": 782.114501953125,
+      "RekoHistorie": []
+    }
+  ],
+  "SavedHistory": [
+    122.61000000000003,
+    131.82,
+    123.29000000000002,
+    112.04000000000008,
+    120.48
+  ]
+}

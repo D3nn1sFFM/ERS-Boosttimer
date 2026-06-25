@@ -280,19 +280,20 @@ namespace SoCManager
       else
       {
         if (button.Name == "btnIncrement")
-          SetBoostKeyButton(args.Key, IncrementKeyCode, button);
+          IncrementKeyCode = SetBoostKeyButton(args.Key, IncrementKeyCode, button);
 
         else if (button.Name == "btnDecrement")
-          SetBoostKeyButton(args.Key, DecrementKeyCode, button);
+          DecrementKeyCode = SetBoostKeyButton(args.Key, DecrementKeyCode, button);
 
         Tweaks();
       }
     }
 
-    private void SetBoostKeyButton(System.Windows.Input.Key key, System.Windows.Input.Key toMapKey, Button button)
+    private System.Windows.Input.Key SetBoostKeyButton(System.Windows.Input.Key key, System.Windows.Input.Key toMapKey, Button button)
     {
       toMapKey = key;
       button.Content = toMapKey.ToString();
+      return toMapKey;
     }
 
     private void Tweaks()
@@ -310,6 +311,7 @@ namespace SoCManager
 
     private void BtnApply_Click(object sender, RoutedEventArgs e)
     {
+      SoCManagerPlugin.blockLoad = true;
       Plugin.Settings.IncrementButton = IncrementKeyCode;
       Plugin.Settings.DecrementButton = DecrementKeyCode;
       Plugin.Settings.SocModeIncremet = SocModeIncrement;
@@ -317,9 +319,13 @@ namespace SoCManager
       Plugin.Settings.SocModeIncrementDevice = SocModeIncrementDevice;
       Plugin.Settings.SocModeDecrementDevice = SocModeDecrementDevice;
 
+      Plugin.SaveCommonSettings("SocManager", Plugin.Settings);
+
       BtnApply.Content = "Applied";
       BtnApply.IsEnabled = false;
       BtnRevert.IsEnabled = false;
+
+      SoCManagerPlugin.blockLoad = false;
     }
 
     private void BtnRevert_Click(object sender, RoutedEventArgs e)
