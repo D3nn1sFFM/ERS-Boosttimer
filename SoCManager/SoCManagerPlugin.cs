@@ -248,7 +248,7 @@ namespace SoCManager
           return;
         }
 
-        SimHub.Logging.Current.Info($"[Task] Gerät erfolgreich verbunden: {deviceInstance.InstanceName}");
+        //SimHub.Logging.Current.Info($"[Task] Gerät erfolgreich verbunden: {deviceInstance.InstanceName}");
 
         while (!cancellationToken.IsCancellationRequested)
         {
