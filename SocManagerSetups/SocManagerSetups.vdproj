@@ -2674,12 +2674,6 @@
         "Entry"
         {
         "MsmKey" = "8:_UNDEFINED"
-        "OwnerKey" = "8:_8CBC0728C5CD6297A877E21A4A9DD0A1"
-        "MsmSig" = "8:_UNDEFINED"
-        }
-        "Entry"
-        {
-        "MsmKey" = "8:_UNDEFINED"
         "OwnerKey" = "8:_70EBACC6199644018FC4DB5DBEAC1AF9"
         "MsmSig" = "8:_UNDEFINED"
         }
@@ -3298,18 +3292,6 @@
         "Entry"
         {
         "MsmKey" = "8:_UNDEFINED"
-        "OwnerKey" = "8:_384985C95673B49575AA164023E77229"
-        "MsmSig" = "8:_UNDEFINED"
-        }
-        "Entry"
-        {
-        "MsmKey" = "8:_UNDEFINED"
-        "OwnerKey" = "8:_FC01B9F3885369F5C333D5A9D66270D7"
-        "MsmSig" = "8:_UNDEFINED"
-        }
-        "Entry"
-        {
-        "MsmKey" = "8:_UNDEFINED"
         "OwnerKey" = "8:_A71C3079F86539F59A2BD803006557F2"
         "MsmSig" = "8:_UNDEFINED"
         }
@@ -3322,7 +3304,13 @@
         "Entry"
         {
         "MsmKey" = "8:_UNDEFINED"
-        "OwnerKey" = "8:_30E049DB1A6A0FA407987D24FDEA4861"
+        "OwnerKey" = "8:_384985C95673B49575AA164023E77229"
+        "MsmSig" = "8:_UNDEFINED"
+        }
+        "Entry"
+        {
+        "MsmKey" = "8:_UNDEFINED"
+        "OwnerKey" = "8:_FC01B9F3885369F5C333D5A9D66270D7"
         "MsmSig" = "8:_UNDEFINED"
         }
         "Entry"
@@ -3997,6 +3985,12 @@
         "OwnerKey" = "8:_9E1F975E9BBD177F30666FF1CC683437"
         "MsmSig" = "8:_UNDEFINED"
         }
+        "Entry"
+        {
+        "MsmKey" = "8:_UNDEFINED"
+        "OwnerKey" = "8:_8CBC0728C5CD6297A877E21A4A9DD0A1"
+        "MsmSig" = "8:_UNDEFINED"
+        }
     }
     "Configurations"
     {
@@ -4015,6 +4009,22 @@
         "PrivateKeyFile" = "8:"
         "TimeStampServer" = "8:"
         "InstallerBootstrapper" = "3:2"
+            "BootstrapperCfg:{63ACBE69-63AA-4F98-B2B6-99F9E24495F2}"
+            {
+            "Enabled" = "11:TRUE"
+            "PromptEnabled" = "11:TRUE"
+            "PrerequisitesLocation" = "2:1"
+            "Url" = "8:"
+            "ComponentsUrl" = "8:"
+                "Items"
+                {
+                    "{EDC2488A-8267-493A-A98E-7D9C3B36CDF3}:.NETFramework,Version=v4.7.2"
+                    {
+                    "Name" = "8:Microsoft .NET Framework 4.7.2 (x86 and x64)"
+                    "ProductCode" = "8:.NETFramework,Version=v4.7.2"
+                    }
+                }
+            }
         }
         "Release"
         {
@@ -4031,6 +4041,22 @@
         "PrivateKeyFile" = "8:"
         "TimeStampServer" = "8:"
         "InstallerBootstrapper" = "3:2"
+            "BootstrapperCfg:{63ACBE69-63AA-4F98-B2B6-99F9E24495F2}"
+            {
+            "Enabled" = "11:TRUE"
+            "PromptEnabled" = "11:TRUE"
+            "PrerequisitesLocation" = "2:1"
+            "Url" = "8:"
+            "ComponentsUrl" = "8:"
+                "Items"
+                {
+                    "{EDC2488A-8267-493A-A98E-7D9C3B36CDF3}:.NETFramework,Version=v4.7.2"
+                    {
+                    "Name" = "8:Microsoft .NET Framework 4.7.2 (x86 and x64)"
+                    "ProductCode" = "8:.NETFramework,Version=v4.7.2"
+                    }
+                }
+            }
         }
     }
     "Deployable"
@@ -5555,11 +5581,6 @@
             "AssemblyAsmDisplayName" = "8:System.Buffers, Version=4.0.4.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51, processorArchitecture=MSIL"
                 "ScatterAssemblies"
                 {
-                    "_30E049DB1A6A0FA407987D24FDEA4861"
-                    {
-                    "Name" = "8:System.Buffers.dll"
-                    "Attributes" = "3:512"
-                    }
                 }
             "SourcePath" = "8:System.Buffers.dll"
             "TargetName" = "8:"
@@ -11015,15 +11036,15 @@
         {
         "Name" = "8:Microsoft Visual Studio"
         "ProductName" = "8:F1B_SocManager"
-        "ProductCode" = "8:{26C774F0-E8AE-430A-8473-E45EC99CA952}"
-        "PackageCode" = "8:{37C26CA4-69E4-423B-A6DB-C528BE26013F}"
+        "ProductCode" = "8:{C0AC232C-B0BC-4095-B3CC-74F29C7964AD}"
+        "PackageCode" = "8:{86C85801-247E-4F64-BF30-BE08DE5B058D}"
         "UpgradeCode" = "8:{3032D75C-03BC-4DBB-B84C-61CE035C0737}"
         "AspNetVersion" = "8:2.0.50727.0"
         "RestartWWWService" = "11:FALSE"
         "RemovePreviousVersions" = "11:FALSE"
         "DetectNewerInstalledVersion" = "11:TRUE"
         "InstallAllUsers" = "11:FALSE"
-        "ProductVersion" = "8:1.0.2"
+        "ProductVersion" = "8:1.0.4"
         "Manufacturer" = "8:F1 Bros League"
         "ARPHELPTELEPHONE" = "8:"
         "ARPHELPLINK" = "8:"
@@ -11537,7 +11558,7 @@
         {
             "{5259A561-127C-4D43-A0A1-72F10C7B3BF8}:_70EBACC6199644018FC4DB5DBEAC1AF9"
             {
-            "SourcePath" = "8:..\\SoCManager\\obj\\Debug\\SoCManager.dll"
+            "SourcePath" = "8:..\\SoCManager\\obj\\Release\\SoCManager.dll"
             "TargetName" = "8:"
             "Tag" = "8:"
             "Folder" = "8:_4AF148A846274FCDA3489F140249F85F"
