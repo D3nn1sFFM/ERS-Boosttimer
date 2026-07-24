@@ -101,7 +101,7 @@ namespace SoCManager
     private CancellationTokenSource _cts = new CancellationTokenSource();
     private Task controllerTask;
 
-    private List<SocMode> modes;
+    //private List<SocMode> modes;
 
     public string LeftMenuTitle => "rFactor 2 Hybrid Manager";
     public ImageSource PictureIcon => this.ToIcon(Properties.Resources.sdkmenuicon);
@@ -629,7 +629,7 @@ namespace SoCManager
 
               // 4. PRÄDIKTIVES FEATURE (Nur im Balanced-Mode bei hoher Batterie)
               // 4. PRÄDIKTIVES FEATURE (Optimiert mit intelligentem Fallback)
-              if (socMode == 2 && currentEnergyMode == EnergyMode.boost)
+              if (socMode == 2)
               {
                 double erwarteteRekoNachDieserGerade = 0;
 
