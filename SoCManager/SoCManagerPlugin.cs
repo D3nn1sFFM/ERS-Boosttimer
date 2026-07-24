@@ -288,7 +288,7 @@ namespace SoCManager
 
             // Wichtig: Kurze Pause, um die CPU im Hintergrund-Thread zu entlasten
             // Wir nutzen Thread.Sleep, da wir uns in einem synchronen Kontext innerhalb des Tasks befinden
-            Thread.Sleep(10);
+            Thread.Sleep(5);
           }
         }
 
@@ -597,19 +597,17 @@ namespace SoCManager
                 temporaeresRundenBudget = batPercent + erwarteteRekuperation;
                 chargeFaktor = 1.0;
               }
-              else if (socMode == 2) // Balanced Mode (Deine optimierte State-Machine)
+              else if (socMode == 2) // Balanced Mode (Nullsummen-basiert)
               {
-                if (batPercent >= 75.0 || currentEnergyMode == EnergyMode.boost)
+                // 1. REGULÄRER BETRIEB vs. NOTBREMSE
+                if (batPercent >= 10.0)
                 {
-                  chargeFaktor = maxChargeFaktorVolleBatterie;
-                  currentEnergyMode = EnergyMode.boost;
-                }
-                else if ((batPercent < 75.0 && batPercent >= 10.0) || currentEnergyMode == EnergyMode.balanced)
-                {
+                  // Im regulären Fahrbetrieb arbeiten wir stur mit Faktor 1.0.
+                  // Den Rest regelt vollautomatisch die Nullsummen-Logik unten!
                   chargeFaktor = 1.0;
                   currentEnergyMode = EnergyMode.balanced;
                 }
-                else // Notbremse
+                else // Under 10% Akku: Notfall-Schutz gegen Leersaugen
                 {
                   chargeFaktor = 0.7;
                   currentEnergyMode = EnergyMode.charge;
@@ -627,34 +625,37 @@ namespace SoCManager
               double basisBudgetFuerDieseGerade = temporaeresRundenBudget * laengenAnteil;
               double maximalesBudgetFuerDieseGerade = (basisBudgetFuerDieseGerade + gespartesBudgetInDieserRunde) * chargeFaktor;
 
-              // 4. PRÄDIKTIVES FEATURE (Nur im Balanced-Mode bei hoher Batterie)
-              // 4. PRÄDIKTIVES FEATURE (Optimiert mit intelligentem Fallback)
-              if (socMode == 2)
+              // 4. NULLSUMMEN-ENERGIE-STEUERUNG (Unabhängig vom Akkuladezustand!)
+              if (socMode == 2) // Läuft jetzt dauerhaft im Balanced Mode
               {
                 double erwarteteRekoNachDieserGerade = 0;
 
                 if (g.RekoHistorie != null && g.RekoHistorie.Count > 0)
                 {
-                  // Option A: Wir haben echte Daten aus den Vorrunden
+                  // Option A: Echte Telemetriedaten aus den vergangenen Runden nutzen
                   erwarteteRekoNachDieserGerade = g.RekoHistorie.Average();
                 }
                 else
                 {
-                  // Option B: Kaltstart! Wir schätzen die Reko basierend auf der Geradenlänge.
-                  // Wenn die Runde im Schnitt 15% rekuperiert und diese Gerade 30% der Strecke ausmacht,
-                  // erwarten wir hier grob: 15% * 0.30 * 1.5 (Faktor, da lange Geraden oft härtere Bremszonen haben)
+                  // Option B: Kaltstart-Schätzung (Gedeckelt für Strecken wie Zandvoort)
                   double geschätzteRundenReko = (rekuperationsHistorie.Count > 0) ? rekuperationsHistorie.Average() : 15.0;
-                  erwarteteRekoNachDieserGerade = geschätzteRundenReko * laengenAnteil * 1.5;
+                  erwarteteRekoNachDieserGerade = geschätzteRundenReko * laengenAnteil;
 
-                  // Sicherheitsdeckel: Nicht mehr als 10% im ersten Versuch schätzen
-                  erwarteteRekoNachDieserGerade = Math.Min(10.0, erwarteteRekoNachDieserGerade);
+                  // Kaltstart-Sicherheitsdeckel
+                  erwarteteRekoNachDieserGerade = Math.Min(5.5, erwarteteRekoNachDieserGerade);
                 }
 
-                // Wenn das geplante Budget kleiner ist als das, was wir (echt oder geschätzt) rekuperieren, anheben!
+                // DYNAMISCHES MINDESTBUDGET:
+                // Wenn das rechnerische Standard-Budget weniger verbrauchen würde als am Ende 
+                // der Gerade wieder reinkommt, heben wir es IMMER auf die Reko-Menge an!
                 if (maximalesBudgetFuerDieseGerade < erwarteteRekoNachDieserGerade)
                 {
-                  maximalesBudgetFuerDieseGerade = erwarteteRekoNachDieserGerade;
-                  SimHub.Logging.Current.Debug($"[SoC-Predictive] Akku voll ({batPercent:F1}%). Erhöhe Budget auf Reko-Wert ({erwarteteRekoNachDieserGerade:F2}%). Datentyp: {(g.RekoHistorie.Count > 0 ? "ECHT" : "SCHÄTZUNG")}");
+                  // Plausibilitäts-Schutz: Maximal 45% des gesamten Rundenbudgets auf einer einzelnen Geraden
+                  double maximalErlaubtesBudget = temporaeresRundenBudget * 0.45;
+
+                  maximalesBudgetFuerDieseGerade = Math.Min(erwarteteRekoNachDieserGerade, maximalErlaubtesBudget);
+
+                  SimHub.Logging.Current.Debug($"[SoC-Nullsumme] Gerade ab {g.StartMeter:F0}m: Budget auf Reko-Mindestwert ({maximalesBudgetFuerDieseGerade:F2}%) angehoben. (Bat: {batPercent:F1}%)");
                 }
               }
 
@@ -720,14 +721,16 @@ namespace SoCManager
             // Wenn wir uns nicht auf der Gerade befinden (also in der Kurve/Bremsphase)
             if (socMode == 2)
             {
-              if ((batPercent < 75.0 && batPercent > 10.0) && currentEnergyMode != EnergyMode.balanced)
+              if (batPercent < 10.0 && currentEnergyMode != EnergyMode.charge)
+                currentEnergyMode = EnergyMode.charge;
+              else if (batPercent >= 10.0 && currentEnergyMode != EnergyMode.balanced)
                 currentEnergyMode = EnergyMode.balanced;
             }
           }
         }
       }
 
-      // ZUSTANDS-SYNCHRONISIERUNG (Dein originaler Abschluss der Methode ab hier)
+      // ZUSTANDS-SYNCHRONISIERUNG
       if (!darfBoosten)
       {
         boosting = false;
