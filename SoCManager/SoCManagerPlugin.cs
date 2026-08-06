@@ -54,15 +54,15 @@ namespace SoCManager
     public double gespartesBudgetInDieserRunde = 0;
 
     // Dynamischer Speicherpfad für die JSON-Dateien
-    private string speicherPfad;
-    private string sichererDateiname;
+    public static string speicherPfad;
+    public static string sichererDateiname;
 
     private double currentPosition;
     private double pedalPosition;
     private double speed;
     private double batPercent;
     private int currentLap;
-    private string trackName; // Eindeutiger Streckenname
+    public static string trackName; // Eindeutiger Streckenname
     private TrackData trackData = null;
     private bool boosting = false;
     private bool outLapIgnored = false;
@@ -123,7 +123,7 @@ namespace SoCManager
     {
       try
       {
-        if (data.GamePaused || data.GameRunning == false)
+        if (data.GamePaused || data.GameRunning == false )
           return;
 
         int inPit = data.NewData.IsInPit;
@@ -167,6 +167,9 @@ namespace SoCManager
           gespartesBudgetInDieserRunde = 0;
           return;
         }
+
+        if(!Settings.Enabled)
+          return;
 
         if (pitExit) 
         { 
@@ -758,12 +761,12 @@ namespace SoCManager
         boosting = true;
       }
 
-      if (boosting && !letzterBefehlWarBoost && pedalPosition >= 99)
+      if (boosting && !letzterBefehlWarBoost && pedalPosition >= Settings.ThrottleValue)
       {
         letzterBefehlWarBoost = true;
         TriggerMappingWechsel(Settings.IncrementButton, true);
       }
-      else if (!boosting || pedalPosition < 99)
+      else if (!boosting || pedalPosition < Settings.ThrottleValue)
       {
         letzterBefehlWarBoost = false;
         TriggerMappingWechsel(Settings.DecrementButton, false);

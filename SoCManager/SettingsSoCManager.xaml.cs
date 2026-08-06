@@ -4,6 +4,7 @@ using SharpDX.DirectInput;
 using SimHub.Plugins;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -38,6 +39,12 @@ namespace SoCManager
 
     private DeviceManager deviceManager = new DeviceManager();
     private readonly List<SocMode> _modes;
+
+    private TrackData selectedTrack;
+    private List<TrackData> trackdata;
+
+    private List<string> toDeleteTracks;
+    private readonly DataLoader dataLoader = new DataLoader();
     public SettingsSoCManager()
     {
       InitializeComponent();
@@ -78,6 +85,9 @@ namespace SoCManager
       SocModeDecrement = Plugin.Settings.SocModeDecremet ?? 0;
       btnDecrementSoc.Content = $"Button: {SocModeDecrementDevice} - {SocModeDecrement}";
 
+      ceActive.IsChecked = Plugin.Settings.Enabled;
+      teThrottle.Text = Plugin.Settings.ThrottleValue.ToString();
+
       var targetModeValue = Plugin.Settings.DefaultMode != null
       ? Plugin.Settings.DefaultMode.Mode
       : 0; // Fallback auf 0, wenn null
@@ -89,6 +99,29 @@ namespace SoCManager
 
       BtnApply.IsEnabled = false;
       BtnRevert.IsEnabled = false;
+
+      SoCManagerPlugin.speicherPfad = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "data");
+      trackdata = new List<TrackData>();
+      foreach (var file in Directory.GetFiles(SoCManagerPlugin.speicherPfad, "*.json"))
+      {
+        try
+        {
+          var trackData = dataLoader.LoadData<TrackData>(SoCManagerPlugin.speicherPfad, Path.GetFileName(file));
+          trackdata.Add(trackData);
+        }
+        catch (Exception ex)
+        {
+          SimHub.Logging.Current.Error($"[Settings] Fehler beim Laden der Datei {file}: {ex.Message}");
+        }
+      }
+     
+      gridTracks.ItemsSource = trackdata;
+
+      if (this.trackdata != null || this.trackdata.Count != 0)
+        gridTracks.SelectedIndex = 0;
+
+      toDeleteTracks = new List<string>();
+
     }
 
     private void ReadControllerInput(CancellationToken cancellationToken, Button button)
@@ -320,15 +353,24 @@ namespace SoCManager
 
     private void Tweaks()
     {
-      BtnApply.Dispatcher.Invoke(() =>
+      try
       {
-        BtnApply.IsEnabled = true;
-        BtnApply.Content = "Apply";
-      });
-      BtnRevert.Dispatcher.Invoke(() =>
-      {
-        BtnRevert.IsEnabled = true;
-      });
+        if (BtnApply == null)
+          return;
+        BtnApply.Dispatcher.Invoke(() =>
+        {
+          BtnApply.IsEnabled = true;
+          BtnApply.Content = "Apply";
+        });
+
+        if (BtnRevert == null)
+          return;
+        BtnRevert.Dispatcher.Invoke(() =>
+        {
+          BtnRevert.IsEnabled = true;
+        });
+      }
+      catch { }
     }
 
     private void BtnApply_Click(object sender, RoutedEventArgs e)
@@ -340,6 +382,8 @@ namespace SoCManager
       Plugin.Settings.SocModeDecremet = SocModeDecrement;
       Plugin.Settings.SocModeIncrementDevice = SocModeIncrementDevice;
       Plugin.Settings.SocModeDecrementDevice = SocModeDecrementDevice;
+      Plugin.Settings.Enabled = ceActive.IsChecked ?? false;
+      Plugin.Settings.ThrottleValue = int.Parse(teThrottle.Text);
 
       Plugin.Settings.DefaultMode = cbDefaultMode.SelectedItem as SocMode ?? new SocMode { Mode = 0, Name = "OFF", Value = 0 };
 
@@ -350,6 +394,8 @@ namespace SoCManager
       BtnRevert.IsEnabled = false;
 
       SoCManagerPlugin.blockLoad = false;
+
+      dataLoader.DeleteFiles(SoCManagerPlugin.speicherPfad,toDeleteTracks);
     }
 
     private void BtnRevert_Click(object sender, RoutedEventArgs e)
@@ -359,9 +405,89 @@ namespace SoCManager
       BtnApply.Content = "Reset";
     }
 
-    private void cbDefaultMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void CbDefaultMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
       Tweaks();
+    }
+
+    private void TeThrottle_TextChanged(object sender, TextChangedEventArgs e)
+    {
+      Tweaks();
+    }
+
+
+    private void CeActive_Click(object sender, RoutedEventArgs e)
+    {
+      Tweaks();
+    }
+
+    private void GridTracks_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+      var grid = sender as DataGrid;
+
+      if (grid.SelectedItem is TrackData selectedTrack)
+      {
+        // Hier können Sie die Logik implementieren, um die ausgewählte Strecke zu bearbeiten
+        SimHub.Logging.Current.Info($"[Settings] Ausgewählte Strecke: {selectedTrack.TrackName}");
+        this.selectedTrack = grid.SelectedItem as TrackData;
+        gridStraightdata.ItemsSource = selectedTrack.Straights;
+      }
+    }
+
+    private void BtnDeleteStraight_Click(object sender, RoutedEventArgs e)
+    {
+      if (!(gridStraightdata.SelectedItem is Straight straight))
+        return;
+
+      this.selectedTrack.Straights.Remove(straight);
+
+      gridStraightdata.ItemsSource = null;
+      gridStraightdata.ItemsSource = selectedTrack.Straights;
+
+      Tweaks();
+    }
+
+    private void BtnEditStraight_Click(object sender, RoutedEventArgs e)
+    {
+      //neuer Dialog zum editieren
+    }
+
+    private void BtnAddStraight_Click(object sender, RoutedEventArgs e)
+    {
+      //neuer Dialog zum hinzufügen
+    }
+
+    private void BtnDeleteTrack_Click(object sender, RoutedEventArgs e)
+    {
+      try
+      {
+        if (!(gridTracks.SelectedItem is TrackData trackdata))
+          return;
+
+        this.trackdata.Remove(trackdata);
+        toDeleteTracks.Add(trackdata.TrackName);
+
+        gridTracks.ItemsSource = null;
+        gridTracks.ItemsSource = this.trackdata;
+
+        if (this.trackdata == null)
+        {
+          gridStraightdata.ItemsSource = null;
+          return;
+        }
+
+        gridTracks.SelectedIndex = 0;
+        Tweaks();
+      }
+      catch (Exception ex)
+      {
+        SimHub.Logging.Current.Error($"[Settings] Fehler beim Löschen der Strecke: {ex.Message}");
+      }
+    }
+
+    private void BtnAddTrack_Click(object sender, RoutedEventArgs e)
+    {
+
     }
   }
 }

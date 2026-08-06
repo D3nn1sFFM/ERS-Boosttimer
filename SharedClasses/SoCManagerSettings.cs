@@ -17,5 +17,9 @@ namespace SharedClasses
     public int? SocModeDecremet { get; set; } = 2;
 
     public SocMode DefaultMode { get; set; } = new SocMode() { Mode = 0, Name = "OFF", Value = 0 };
+
+    public bool Enabled { get; set; }
+
+    public int ThrottleValue { get; set; } = 99;
   }
 }

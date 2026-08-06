@@ -60,5 +60,25 @@ namespace SoCManager
         Console.WriteLine($"Fehler beim Speichern der Daten: {ex.Message}");
       }
     }
+
+    internal void DeleteFiles(string filepath, List<string> toDeleteTracks)
+    {
+      var folder = filepath;
+      foreach (var trackName in toDeleteTracks)
+      {
+        var filePath = Path.Combine(filepath, $"{trackName}.json");
+
+        if (File.Exists(filePath))
+        {
+          var fileName = $"{folder}\\tmp\\{trackName}.json";
+          int index = 0;
+          while (File.Exists(fileName)) {
+            fileName = $"{folder}\\tmp\\{trackName}_{index++}.json";
+          }
+          
+          File.Move(filePath, fileName);
+        }
+      }
+    }
   }
 }
