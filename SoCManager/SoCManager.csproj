@@ -88,11 +88,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="DataLoader.cs" />
-    <Compile Include="DlgEditStraight.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="DlgEditStraight.Designer.cs">
-      <DependentUpon>DlgEditStraight.cs</DependentUpon>
+    <Compile Include="DlgStraights.xaml.cs">
+      <DependentUpon>DlgStraights.xaml</DependentUpon>
     </Compile>
     <Compile Include="EnergyManager.cs" />
     <Compile Include="extra\keyboardlistener.cs" />
@@ -111,6 +108,10 @@
     <None Include="packages.config" />
   </ItemGroup>
   <ItemGroup>
+    <Page Include="DlgStraights.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="SettingsSoCManager.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>

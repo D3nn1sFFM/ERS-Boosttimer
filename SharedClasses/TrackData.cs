@@ -7,6 +7,7 @@ namespace SharedClasses
   public class TrackData
   {
     public string TrackName { get; set; }
+    public double TrackLength { get; set; } = 0;
     public List<Straight> Straights { get; set; }
 
     // NEU: Hierdrin speichern wir die Rekuperationswerte der letzten Runden ab

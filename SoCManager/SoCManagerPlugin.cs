@@ -149,7 +149,8 @@ namespace SoCManager
             {
               TrackName = trackName,
               Straights = sortierteGeraden,
-              SavedHistory = rekuperationsHistorie.ToList() // Queue für JSON in Liste konvertieren
+              SavedHistory = rekuperationsHistorie.ToList(), // Queue für JSON in Liste konvertieren
+              TrackLength = data.NewData.TrackLength
             };
 
             // Einzelnes Objekt sicher im Ordner SoCManager/data abspeichern

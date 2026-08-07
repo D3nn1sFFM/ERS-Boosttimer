@@ -431,6 +431,19 @@ namespace SoCManager
         SimHub.Logging.Current.Info($"[Settings] Ausgewählte Strecke: {selectedTrack.TrackName}");
         this.selectedTrack = grid.SelectedItem as TrackData;
         gridStraightdata.ItemsSource = selectedTrack.Straights;
+
+        if(this.selectedTrack.Straights == null || this.selectedTrack.Straights.Count == 0)
+        {
+          btnDeleteStraight.IsEnabled = false;
+          btnEditStraight.IsEnabled = false;
+          gridStraightdata.ItemsSource = null;
+          return;
+        }
+        else
+        {
+          btnDeleteStraight.IsEnabled = true;
+          btnEditStraight.IsEnabled = true;
+        }
       }
     }
 
@@ -449,12 +462,37 @@ namespace SoCManager
 
     private void BtnEditStraight_Click(object sender, RoutedEventArgs e)
     {
-      //neuer Dialog zum editieren
+      if(!(gridStraightdata.SelectedItem is Straight straight))
+        return;
+
+      var index = selectedTrack.Straights.IndexOf(straight);
+
+      var editDialog = new DlgStraights( false, selectedTrack.Straights, straight, selectedTrack.TrackLength);
+      editDialog.ShowDialog();
+
+      var straightEdited = editDialog.Straight;
+      if (straightEdited != null && editDialog.Save)
+      {
+        selectedTrack.Straights[index] = straightEdited;
+        gridStraightdata.ItemsSource = null;
+        gridStraightdata.ItemsSource = selectedTrack.Straights;
+        Tweaks();
+      }
     }
 
     private void BtnAddStraight_Click(object sender, RoutedEventArgs e)
     {
-      //neuer Dialog zum hinzufügen
+      var editDialog = new DlgStraights(true, selectedTrack.Straights, null, selectedTrack.TrackLength);
+      editDialog.ShowDialog();
+      var straight = editDialog.Straight;
+
+      if (straight != null && this.selectedTrack != null && editDialog.Save)
+      {
+        this.selectedTrack.Straights.Add(straight);
+        gridStraightdata.ItemsSource = null;
+        gridStraightdata.ItemsSource = selectedTrack.Straights;
+        Tweaks();
+      }
     }
 
     private void BtnDeleteTrack_Click(object sender, RoutedEventArgs e)
@@ -486,6 +524,11 @@ namespace SoCManager
     }
 
     private void BtnAddTrack_Click(object sender, RoutedEventArgs e)
+    {
+
+    }
+
+    private void btnEditTrack_Click(object sender, RoutedEventArgs e)
     {
 
     }
