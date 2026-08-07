@@ -396,6 +396,20 @@ namespace SoCManager
       SoCManagerPlugin.blockLoad = false;
 
       dataLoader.DeleteFiles(SoCManagerPlugin.speicherPfad,toDeleteTracks);
+
+      foreach (var track in trackdata)
+      {
+        try
+        {
+          dataLoader.SaveData(SoCManagerPlugin.speicherPfad, $"{track.TrackName}.json", track);
+        }
+        catch (Exception ex)
+        {
+          SimHub.Logging.Current.Error($"[Settings] Fehler beim Laden der Datei {track.TrackName}: {ex.Message}");
+        }
+      }
+
+      
     }
 
     private void BtnRevert_Click(object sender, RoutedEventArgs e)

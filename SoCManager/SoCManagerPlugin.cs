@@ -123,7 +123,7 @@ namespace SoCManager
     {
       try
       {
-        if (data.GamePaused || data.GameRunning == false )
+        if (data.GamePaused || data.GameRunning == false || data.GameInMenu )
           return;
 
         int inPit = data.NewData.IsInPit;
@@ -174,8 +174,15 @@ namespace SoCManager
 
         if (pitExit) 
         { 
+          
           socMode = Settings.DefaultMode.Mode;
           pitExit = false;
+
+          if (!data.GameName.Equals("RFactor2"))
+          {
+            TriggerMappingWechsel(Settings.DecrementButton, false);
+            return;
+          }
 
           double summePow = sortierteGeraden.Sum(x => Math.Pow(x.Length, straightweight));
           StringBuilder builder = new StringBuilder();
@@ -192,6 +199,13 @@ namespace SoCManager
         // 2. AKTUELLE DATEN AUS RFACTOR 2 HOLEN
         // Holt den Prozentwert (0.0 bis 1.0)
 
+        if (!data.GameName.Equals("RFactor2"))
+        {
+          socMode = 4;
+          return;
+        }
+          
+
         currentPosition = (double)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.TrackPositionMeters");
         pedalPosition = (double)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.Throttle");
         speed = (double)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.SpeedKmh");
@@ -200,8 +214,6 @@ namespace SoCManager
         trackName = (string)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.TrackId"); // Eindeutiger Streckenname
 
         double chargeFraction = Math.Round((double)pluginManager.GetPropertyValue("DataCorePlugin.GameRawData.CurrentPlayerTelemetry.mBatteryChargeFraction"),4);
-
-        
 
         CheckInitialization(chargeFraction);
        

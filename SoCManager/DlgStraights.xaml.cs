@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -65,10 +66,10 @@ namespace SoCManager
       Straight.EndMeter = teEnd.Text != "" ? Convert.ToDouble(teEnd.Text) : 0;
       Straight.Length = CalculateLength(Straight.StartMeter, Straight.EndMeter);
 
-      if (CheckIfStraightExists(Straight.StartMeter, Straight.EndMeter))
+      if (CheckIfStraightExists(Straight.StartMeter, Straight.EndMeter) || Straight.Length <= 0 || Straight.EndMeter > trackLength || Straight.StartMeter < 0)
       {
         Save = false;
-        MessageBox.Show("A straight with the same start and end meters already exists.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        MessageBox.Show("Die Gerade existiert bereits oder hat eine ungültige Länge", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
 
         return;
       }
@@ -138,17 +139,53 @@ namespace SoCManager
 
     private void Telength_TextChanged(object sender, TextChangedEventArgs e)
     {
-
+     
     }
 
     private void TeStart_TextChanged(object sender, TextChangedEventArgs e)
     {
-
+      if (teEnd == null || teStart == null || telength == null)
+        return;
+     var start = teStart.Text != "" ? Convert.ToDouble(teStart.Text) : 0;
+      var end = teEnd.Text != "" ? Convert.ToDouble(teEnd.Text) : 0;
+      telength.Text = CalculateLength(start,end).ToString();
     }
 
     private void TeEnd_TextChanged(object sender, TextChangedEventArgs e)
     {
+      if (teEnd == null || teStart == null || telength == null)
+        return;
+      var start = teStart.Text != "" ? Convert.ToDouble(teStart.Text) : 0;
+      var end = teEnd.Text != "" ? Convert.ToDouble(teEnd.Text) : 0;
+      telength.Text = CalculateLength(start, end).ToString();
+    }
 
+    // Reagiert auf Tastatureingaben
+    private void NumberValidationTextBox(object sender, TextCompositionEventArgs e)
+    {
+      // Regex prüft, ob das eingegebene Zeichen KEINE Zahl (0-9) ist
+      Regex regex = new Regex("[^0-9]+");
+      e.Handled = regex.IsMatch(e.Text);
+    }
+
+    // Reagiert auf Einfügen per Strg+V oder Kontextmenü
+    private void TextBox_Pasting(object sender, DataObjectPastingEventArgs e)
+    {
+      if (e.DataObject.GetDataPresent(DataFormats.Text))
+      {
+        string text = (string)e.DataObject.GetData(DataFormats.Text);
+        Regex regex = new Regex("[^0-9]+");
+
+        // Bricht das Einfügen ab, wenn Buchstaben im Zwischenspeicher enthalten sind
+        if (regex.IsMatch(text))
+        {
+          e.CancelCommand();
+        }
+      }
+      else
+      {
+        e.CancelCommand();
+      }
     }
   }
 }

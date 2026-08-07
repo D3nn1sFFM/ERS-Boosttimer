@@ -19,13 +19,13 @@
             <TabItem x:Name="tpSettings" Header="Einstellungen">
                 <Grid Background="Transparent" OpacityMask="Black">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="49*"/>
-                        <ColumnDefinition Width="12*"/>
-                        <ColumnDefinition Width="15*"/>
-                        <ColumnDefinition Width="321*"/>
+                        <ColumnDefinition Width="98*"/>
+                        <ColumnDefinition Width="27*"/>
+                        <ColumnDefinition Width="27*"/>
+                        <ColumnDefinition Width="642*"/>
                     </Grid.ColumnDefinitions>
                     <Button x:Name="btnIncrement" Content="Zuweise" HorizontalAlignment="Left" Margin="124,65,0,0" VerticalAlignment="Top" Height="18" Width="311" Click="BtnIncrement_Click" Grid.Column="3"/>
-                    <Label x:Name="Boost_erhöhen_Kopieren" Content="E-Motor Up" HorizontalAlignment="Left" Margin="8,55,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
+                    <Label x:Name="lcEMotorUp" Content="E-Motor Up" HorizontalAlignment="Left" Margin="8,55,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
                         <Label.RenderTransform>
                             <TransformGroup>
                                 <ScaleTransform/>
@@ -36,7 +36,7 @@
                         </Label.RenderTransform>
                     </Label>
                     <Button x:Name="btnDecrement" Content="Zuweise" HorizontalAlignment="Left" Margin="124,99,0,0" VerticalAlignment="Top" Height="18" Width="311" Click="BtnDecrement_Click" Grid.Column="3"/>
-                    <Label x:Name="Boost_erhöhen_Kopieren1" Content="E-Motor Down" HorizontalAlignment="Left" Margin="8,88,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
+                    <Label x:Name="lcEMotorDown" Content="E-Motor Down" HorizontalAlignment="Left" Margin="8,88,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
                         <Label.RenderTransform>
                             <TransformGroup>
                                 <ScaleTransform/>
@@ -47,7 +47,7 @@
                         </Label.RenderTransform>
                     </Label>
                     <Button x:Name="btnIncrementSoc" Content="Zuweise" HorizontalAlignment="Left" Margin="124,131,0,0" VerticalAlignment="Top" Height="18" Width="311" Click="BtnIncrementSoc_Click" Grid.Column="3"/>
-                    <Label x:Name="Boost_erhöhen_Kopieren2" Content="SoC Mode Up" HorizontalAlignment="Left" Margin="8,121,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
+                    <Label x:Name="lcSocModeup" Content="SoC Mode Up" HorizontalAlignment="Left" Margin="8,121,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
                         <Label.RenderTransform>
                             <TransformGroup>
                                 <ScaleTransform/>
@@ -58,7 +58,7 @@
                         </Label.RenderTransform>
                     </Label>
                     <Button x:Name="btnDecrementSoc" Content="Zuweise" HorizontalAlignment="Left" Margin="124,165,0,0" VerticalAlignment="Top" Height="18" Width="311" Click="BtnDecrementSoc_Click" Grid.Column="3"/>
-                    <Label x:Name="Boost_erhöhen_Kopieren3" Content="SoC Mode Down" HorizontalAlignment="Left" Margin="8,154,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
+                    <Label x:Name="lcSocModeDown" Content="SoC Mode Down" HorizontalAlignment="Left" Margin="8,154,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
                         <Label.RenderTransform>
                             <TransformGroup>
                                 <ScaleTransform/>
@@ -68,8 +68,8 @@
                             </TransformGroup>
                         </Label.RenderTransform>
                     </Label>
-                    <ComboBox x:Name="cbDefaultMode" HorizontalAlignment="Left" Margin="124,194,0,0" VerticalAlignment="Top" Width="311" SelectionChanged="CbDefaultMode_SelectionChanged" Grid.Column="3"/>
-                    <Label x:Name="Boost_erhöhen_Kopieren4" Content="Default Mode" HorizontalAlignment="Left" Margin="8,189,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
+                    <ComboBox x:Name="cbDefaultMode" HorizontalAlignment="Left" Margin="124,194,0,0" VerticalAlignment="Top" Width="311" SelectionChanged="CbDefaultMode_SelectionChanged" Grid.Column="3" Height="22"/>
+                    <Label x:Name="lcDefaultMode" Content="Default Mode" HorizontalAlignment="Left" Margin="8,189,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
                         <Label.RenderTransform>
                             <TransformGroup>
                                 <ScaleTransform/>
@@ -79,7 +79,7 @@
                             </TransformGroup>
                         </Label.RenderTransform>
                     </Label>
-                    <Label x:Name="lcThrottleActivation" Content="Throttle Activation %" HorizontalAlignment="Left" Margin="8,219,0,0" VerticalAlignment="Top" Height="39" Width="268" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
+                    <Label x:Name="lcThrottleActivation" Content="Throttle Activation %" HorizontalAlignment="Left" Margin="8,220,0,0" VerticalAlignment="Top" Height="38" Width="268" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
                         <Label.RenderTransform>
                             <TransformGroup>
                                 <ScaleTransform/>
@@ -89,8 +89,8 @@
                             </TransformGroup>
                         </Label.RenderTransform>
                     </Label>
-                    <TextBox x:Name="teThrottle" Grid.Column="3" HorizontalAlignment="Right" Margin="0,230,207,0" TextWrapping="Wrap" Text="98%" VerticalAlignment="Top" Width="311" TextAlignment="Center" TextChanged="TeThrottle_TextChanged"/>
-                    <Label x:Name="teEnabled" Content="Aktiviert" HorizontalAlignment="Left" Margin="10,19,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
+                    <TextBox x:Name="teThrottle" Grid.Column="3" Margin="124,230,0,0" TextWrapping="Wrap" Text="98%" VerticalAlignment="Top" TextAlignment="Center" TextChanged="TeThrottle_TextChanged" HorizontalAlignment="Left" Width="311" Height="18"/>
+                    <Label x:Name="leEnabled" Content="Aktiviert" HorizontalAlignment="Left" Margin="10,19,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
                         <Label.RenderTransform>
                             <TransformGroup>
                                 <ScaleTransform/>
@@ -100,7 +100,7 @@
                             </TransformGroup>
                         </Label.RenderTransform>
                     </Label>
-                    <CheckBox x:Name="ceActive" Grid.Column="3" HorizontalAlignment="Left" Margin="124,31,0,0" VerticalAlignment="Top" Click="CeActive_Click"/>
+                    <CheckBox x:Name="ceActive" Grid.Column="3" HorizontalAlignment="Left" Margin="124,31,0,0" VerticalAlignment="Top" Click="CeActive_Click" Height="15" Width="16"/>
                 </Grid>
             </TabItem>
             <TabItem x:Name="tpTracks" Header="Streckendaten">
@@ -132,8 +132,8 @@
 
                     </DataGrid>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,397,29">
-                        <Button x:Name="btnAddTrack" Content="Hinzufügen" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Click="BtnAddTrack_Click"/>
-                        <Button x:Name="btnEditTrack" Content="Edit" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Width="65" Click="btnEditTrack_Click"/>
+                        <Button x:Name="btnAddTrack" Content="Hinzufügen" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Click="BtnAddTrack_Click" IsEnabled="False"/>
+                        <Button x:Name="btnEditTrack" Content="Edit" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Width="65" Click="btnEditTrack_Click" IsEnabled="False"/>
                         <Button x:Name="btnDeleteTrack" Content="Entfernen" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Width="65" Click="BtnDeleteTrack_Click"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="402,0,0,29">
@@ -141,7 +141,7 @@
                         <Button x:Name="btnEditStraight" Content="Edit" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Width="65" Click="BtnEditStraight_Click"/>
                         <Button x:Name="btnDeleteStraight" Content="Entfernen" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Width="65" Click="BtnDeleteStraight_Click"/>
                     </StackPanel>
-                    
+
                 </Grid>
             </TabItem>
         </TabControl>
