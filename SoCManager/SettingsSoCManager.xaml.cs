@@ -5,6 +5,7 @@ using SharpDX.DirectInput;
 using SimHub.Plugins;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -12,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using static System.Net.Mime.MediaTypeNames;
 
@@ -735,27 +737,47 @@ namespace SoCManager
       }
     }
 
-    private void TeThrottle_PreviewTextInput(object sender, System.Windows.Input.TextCompositionEventArgs e)
+    private void TeThrottle_PreviewTextInput(object sender, TextCompositionEventArgs e)
     {
       try
       {
-        e.Handled = IsNumeric(e.Text);
+        if (sender is TextBox textBox)
+        {
+          // 1. Zukünftigen Gesamttext der TextBox simulieren
+          string futureText = textBox.Text
+              .Remove(textBox.SelectionStart, textBox.SelectionLength)
+              .Insert(textBox.SelectionStart, e.Text);
+
+          // 2. Prüfen, ob das Format UND der Bereich (z. B. 0 bis 100) gültig sind
+          // e.Handled = true BLOCKIERT die Eingabe, wenn die Prüfung fehlschlägt (!)
+          e.Handled = !IsValidNumericRange(futureText, min: 0, max: 100);
+        }
       }
       catch
       {
-        e.Handled = false;
+        e.Handled = true; // Im Fehlerfall sicherheitshalber die Eingabe blockieren
       }
     }
 
-    private void TeThrottlePwm_PreviewTextInput(object sender, System.Windows.Input.TextCompositionEventArgs e)
+    private void TeThrottlePwm_PreviewTextInput(object sender, TextCompositionEventArgs e)
     {
       try
       {
-        e.Handled = IsNumeric(e.Text);
+        if (sender is TextBox textBox)
+        {
+          // 1. Zukünftigen Gesamttext der TextBox simulieren
+          string futureText = textBox.Text
+              .Remove(textBox.SelectionStart, textBox.SelectionLength)
+              .Insert(textBox.SelectionStart, e.Text);
+
+          // 2. Prüfen, ob das Format UND der Bereich (z. B. 0 bis 100) gültig sind
+          // e.Handled = true BLOCKIERT die Eingabe, wenn die Prüfung fehlschlägt (!)
+          e.Handled = !IsValidNumericRange(futureText, min: 0, max: 100);
+        }
       }
       catch
       {
-        e.Handled = false;
+        e.Handled = true; // Im Fehlerfall sicherheitshalber die Eingabe blockieren
       }
     }
 
@@ -767,7 +789,7 @@ namespace SoCManager
         Regex regex = new Regex("[^0-9]+");
 
         // Bricht das Einfügen ab, wenn Buchstaben im Zwischenspeicher enthalten sind
-        if (regex.IsMatch(text) && NumberIsValid(Convert.ToInt32(text), 0, 100))
+        if (regex.IsMatch(text))
         {
           e.CancelCommand();
         }
@@ -791,6 +813,31 @@ namespace SoCManager
     public static bool NumberIsValid(int number, int min, int max)
     {
       return number >= min && number <= max;
+    }
+
+    private bool IsValidNumericRange(string text, double min, double max)
+    {
+      // Leerer Text ist beim Löschen/Tippen vorübergehend erlaubt
+      if (string.IsNullOrEmpty(text)) return true;
+
+      // 1. FORMATPRÜFUNG: Nur Ziffern und maximal ein Punkt/Komma
+      Regex regex = new Regex(@"^\d*([.,]\d*)?$");
+      if (!regex.IsMatch(text)) return false;
+
+      // 2. BEREICHSPRÜFUNG:
+      // Komma vereinheitlichen und Punkte am Ende trimmen (für Zwischenschritte wie "12.")
+      string normalized = text.Replace(',', '.').TrimEnd('.');
+
+      // Falls nur "." oder "," getippt wurde, als Zwischenschritt erlauben
+      if (string.IsNullOrEmpty(normalized)) return true;
+
+      // Zahl parsen und prüfen, ob sie im Bereich liegt
+      if (double.TryParse(normalized, NumberStyles.Any, CultureInfo.InvariantCulture, out double value))
+      {
+        return value >= min && value <= max;
+      }
+
+      return false;
     }
   }
   

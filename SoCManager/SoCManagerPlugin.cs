@@ -804,8 +804,8 @@ namespace SoCManager
                 Settings.PwmThrottleValue
             );
 
-            // Signal in PWM-Taktung umwandeln (100ms Zykluszeit)
-            sollBoostenAnSein = BerechnePwmAusPedal(taktungsFaktor, Settings.PwmThrottleValue, 100);
+            // Übergabe des Faktors (Duty Cycle) an den PWM-Generator
+            sollBoostenAnSein = BerechnePwmAusDutyCycle(taktungsFaktor, 100);
           }
         }
         else
@@ -887,37 +887,31 @@ namespace SoCManager
     }
 
     /// <summary>
-    /// Berechnet den PWM-Zustand direkt basierend auf der aktuellen Gaspedalstellung.
+    /// Steuert das Ein-/Ausschalten basierend auf einem Duty Cycle (0.0 bis 1.0).
     /// </summary>
-    private bool BerechnePwmAusPedal(double aktuellesPedal, double aktivierungsSchwelle, int zyklusDauerMs = 100)
+    /// <param name="dutyCycle">Soll-Einschaltdauer von 0.0 (0%) bis 1.0 (100%)</param>
+    /// <param name="zyklusDauerMs">Periodendauer in Millisekunden (Standard 100ms)</param>
+    private bool BerechnePwmAusDutyCycle(double dutyCycle, int zyklusDauerMs = 100)
     {
-      // Unterhalb der Aktivierungsschwelle: Motor aus
-      if (aktuellesPedal < aktivierungsSchwelle)
-        return false;
+      // Begrenzt den Wert auf den Bereich 0.0 bis 1.0
+      dutyCycle = Math.Max(0.0, Math.Min(1.0, dutyCycle));
 
-      // Volllast (100%): Dauerhaft an, kein Taktungs-Overhead
-      if (aktuellesPedal >= Settings.ThrottleValue)
-        return true;
+      // 0% -> Dauerhaft Aus
+      if (dutyCycle <= 0.0) return false;
 
-      // Option A: Direkte Skalierung (z.B. 70% Pedal = 0.70 Duty Cycle)
-      double sollLeistungFaktor = aktuellesPedal / 100.0;
-
-      /* 
-      // Option B: Relativ ab Schwelle skalieren (falls gewünscht):
-      // double bereich = 100.0 - aktivierungsSchwelle;
-      // double sollLeistungFaktor = (aktuellesPedal - aktivierungsSchwelle) / bereich;
-      */
+      // 100% -> Dauerhaft An (kein Timer-Overhead)
+      if (dutyCycle >= 1.0) return true;
 
       double vergangeneZeitMs = (DateTime.Now - letzterPwmWechsel).TotalMilliseconds;
 
-      // Neustart des PWM-Zyklus nach Ablauf der Zeitdauer
+      // Neustart des PWM-Zyklus nach Ablauf der Zyklenzeit
       if (vergangeneZeitMs >= zyklusDauerMs)
       {
         letzterPwmWechsel = DateTime.Now;
         vergangeneZeitMs = 0;
       }
 
-      double anZeitMs = zyklusDauerMs * sollLeistungFaktor;
+      double anZeitMs = zyklusDauerMs * dutyCycle;
 
       return vergangeneZeitMs < anZeitMs;
     }
