@@ -1,4 +1,10 @@
-﻿using System;
+﻿using GameReaderCommon;
+using SharedClasses;
+using SharpDX.DirectInput;
+using SimHub.Plugins;
+using SimHub.Plugins.DataPlugins.DataCore;
+using SimHub.Plugins.Devices.Registry.RacingFuelAcademy;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,11 +15,6 @@ using System.Windows.Controls;
 using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Media;
-using GameReaderCommon;
-using SharedClasses;
-using SharpDX.DirectInput;
-using SimHub.Plugins;
-using SimHub.Plugins.Devices.Registry.RacingFuelAcademy;
 
 namespace SoCManager
 {
@@ -119,6 +120,16 @@ namespace SoCManager
     bool pitExit;
     private double fixesGeradenBudget;
 
+    // Feldebenen-Variablen
+    private DateTime letzterPwmWechsel = DateTime.Now;
+    private bool pwmMotorZustand = false;
+
+    // =========================================================================
+    // TELEMETRIEDATEN ABFRAGEN
+    // =========================================================================
+    private double aktuellesEngineTorque = 0.0;
+    private double maxEngineTorque = 0.0;
+
     public void DataUpdate(PluginManager pluginManager, ref GameData data)
     {
       try
@@ -148,7 +159,7 @@ namespace SoCManager
             var updatedTrackData = new TrackData
             {
               TrackName = trackName,
-              Straights = sortierteGeraden,
+              Straights = sortierteGeraden.Where(x => !x.Ignore).ToList(),
               SavedHistory = rekuperationsHistorie.ToList(), // Queue für JSON in Liste konvertieren
               TrackLength = data.NewData.TrackLength
             };
@@ -186,7 +197,7 @@ namespace SoCManager
 
           double summePow = sortierteGeraden.Sum(x => Math.Pow(x.Length, straightweight));
           StringBuilder builder = new StringBuilder();
-          foreach (var testG in sortierteGeraden)
+          foreach (var testG in sortierteGeraden.Where(x => !x.Ignore))
           {
             double powWert = Math.Pow(testG.Length, straightweight);
             double anteil = powWert / summePow;
@@ -212,6 +223,9 @@ namespace SoCManager
         batPercent = (double)pluginManager.GetPropertyValue("DataCorePlugin.GameRawData.CurrentPlayerTelemetry.mBatteryChargeFraction") * 100;
         currentLap = (int)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.CompletedLaps");
         trackName = (string)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.TrackId"); // Eindeutiger Streckenname
+
+        aktuellesEngineTorque = (double)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.EngineTorque");
+        maxEngineTorque = (double)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.MaxEngineTorque");
 
         double chargeFraction = Math.Round((double)pluginManager.GetPropertyValue("DataCorePlugin.GameRawData.CurrentPlayerTelemetry.mBatteryChargeFraction"),4);
 
@@ -403,7 +417,7 @@ namespace SoCManager
 
         // Radikale Vereinfachung: Alle Geraden fließen gewichtet ein
         gesamtGewichtErlaubterGeraden = 0;
-        foreach (var g in sortierteGeraden)
+        foreach (var g in sortierteGeraden.Where(x => !x.Ignore))
           gesamtGewichtErlaubterGeraden += Math.Pow(g.Length, straightweight);
 
         initialized = true;
@@ -482,7 +496,7 @@ namespace SoCManager
         }
 
         gesamtGewichtErlaubterGeraden = 0;
-        foreach (var g in sortierteGeraden)
+        foreach (var g in sortierteGeraden.Where(x => !x.Ignore))
           gesamtGewichtErlaubterGeraden += Math.Pow(g.Length, straightweight);
 
         geladenRunde = 0;
@@ -598,7 +612,7 @@ namespace SoCManager
 
       if (!lernPhase && socMode > 0)
       {
-        foreach (var g in sortierteGeraden)
+        foreach (var g in sortierteGeraden.Where(x => !x.Ignore))
         {
           bool autoIstAufGerade = false;
 
@@ -763,23 +777,58 @@ namespace SoCManager
         }
       }
 
-      // ZUSTANDS-SYNCHRONISIERUNG
-      if (!darfBoosten)
+      // =========================================================================
+      // BOOST-AUSLÖSUNG (MODULIERT VS. KLASSISCH BINÄR)
+      // =========================================================================
+      bool sollBoostenAnSein = false;
+
+      if (darfBoosten)
       {
-        boosting = false;
-        boostbudget = 0;
-      }
-      else
-      {
-        boosting = true;
+        if (Settings.UsePedalModulation)
+        {
+          // ---------------------------------------------------------------------
+          // MODUS 1: PEDAL-MODULATION & TORQUE FILLING (UsePedalModulation = true)
+          // ---------------------------------------------------------------------
+          if (pedalPosition >= 99.0)
+          {
+            // Vollgas / Kickdown: 100% E-Motor Dauerleistung
+            sollBoostenAnSein = true;
+          }
+          else if (pedalPosition >= Settings.PwmThrottleValue)
+          {
+            // Teillast: Torque-Filling / Glättung berechnen
+            double taktungsFaktor = BerechneLinearisiertesTorqueFilling(
+                pedalPosition,
+                aktuellesEngineTorque,
+                maxEngineTorque,
+                Settings.PwmThrottleValue
+            );
+
+            // Signal in PWM-Taktung umwandeln (100ms Zykluszeit)
+            sollBoostenAnSein = BerechnePwmAusPedal(taktungsFaktor, Settings.PwmThrottleValue, 100);
+          }
+        }
+        else
+        {
+          // ---------------------------------------------------------------------
+          // MODUS 2: KLASSISCHER BINÄRER BOOST (UsePedalModulation = false)
+          // ---------------------------------------------------------------------
+          if (pedalPosition >= Settings.ThrottleValue)
+          {
+            sollBoostenAnSein = true;
+          }
+        }
       }
 
-      if (boosting && !letzterBefehlWarBoost && pedalPosition >= Settings.ThrottleValue)
+      // =========================================================================
+      // TASTEN-TRIGGERSYNCHRONISATION
+      // =========================================================================
+      if (sollBoostenAnSein && !letzterBefehlWarBoost)
       {
         letzterBefehlWarBoost = true;
         TriggerMappingWechsel(Settings.IncrementButton, true);
       }
-      else if (!boosting || pedalPosition < Settings.ThrottleValue)
+      else if (!sollBoostenAnSein && letzterBefehlWarBoost)
       {
         letzterBefehlWarBoost = false;
         TriggerMappingWechsel(Settings.DecrementButton, false);
@@ -835,6 +884,81 @@ namespace SoCManager
     public System.Windows.Controls.Control GetWPFSettingsControl(PluginManager pluginManager)
     {
       return new SettingsSoCManager(this);
+    }
+
+    /// <summary>
+    /// Berechnet den PWM-Zustand direkt basierend auf der aktuellen Gaspedalstellung.
+    /// </summary>
+    private bool BerechnePwmAusPedal(double aktuellesPedal, double aktivierungsSchwelle, int zyklusDauerMs = 100)
+    {
+      // Unterhalb der Aktivierungsschwelle: Motor aus
+      if (aktuellesPedal < aktivierungsSchwelle)
+        return false;
+
+      // Volllast (100%): Dauerhaft an, kein Taktungs-Overhead
+      if (aktuellesPedal >= Settings.ThrottleValue)
+        return true;
+
+      // Option A: Direkte Skalierung (z.B. 70% Pedal = 0.70 Duty Cycle)
+      double sollLeistungFaktor = aktuellesPedal / 100.0;
+
+      /* 
+      // Option B: Relativ ab Schwelle skalieren (falls gewünscht):
+      // double bereich = 100.0 - aktivierungsSchwelle;
+      // double sollLeistungFaktor = (aktuellesPedal - aktivierungsSchwelle) / bereich;
+      */
+
+      double vergangeneZeitMs = (DateTime.Now - letzterPwmWechsel).TotalMilliseconds;
+
+      // Neustart des PWM-Zyklus nach Ablauf der Zeitdauer
+      if (vergangeneZeitMs >= zyklusDauerMs)
+      {
+        letzterPwmWechsel = DateTime.Now;
+        vergangeneZeitMs = 0;
+      }
+
+      double anZeitMs = zyklusDauerMs * sollLeistungFaktor;
+
+      return vergangeneZeitMs < anZeitMs;
+    }
+
+    /// <summary>
+    /// Füllt das Drehmoment-Defizit des Verbrenners bei Teillast präzise auf,
+    /// basierend auf dem maximalen Motordrehmoment aus der Telemetrie.
+    /// </summary>
+    private double BerechneLinearisiertesTorqueFilling(
+        double pedalPosition,
+        double aktuellesEngineTorque,
+        double maxEngineTorque,
+        double pedalSchwelle)
+    {
+      // 1. Unter der Schwelle: E-Motor bleibt aus
+      if (pedalPosition < pedalSchwelle)
+        return 0.0;
+
+      // 2. VOLLGAS-BYPASS (>= 99%): 100% Dauer-Boost (Verbrenner 100% + E-Motor 100%)
+      if (pedalPosition >= 99.0)
+        return 1.0;
+
+      // Plausibilitäts-Schutz: Falls die Telemetrie noch keinen Max-Wert liefert
+      double sicheresMaxTorque = maxEngineTorque > 0 ? maxEngineTorque : 1.0;
+
+      // 3. Soll-Drehmoment berechnen (z. B. 60% Pedal = 60% des maximalen Drehmoments)
+      double pedalProzent = pedalPosition / 100.0;
+      double zielGesamtTorque = sicheresMaxTorque * pedalProzent;
+
+      // 4. Drehmoment-Lücke ermitteln
+      double drehmomentLuecke = zielGesamtTorque - aktuellesEngineTorque;
+
+      // Wenn der Verbrenner das geforderte Drehmoment bereits liefert: E-Motor AUS
+      if (drehmomentLuecke <= 0)
+        return 0.0;
+
+      // 5. Nur die exakte Lücke über die E-Motor Taktung ausgleichen
+      double eMotorSollTaktung = drehmomentLuecke / sicheresMaxTorque;
+
+      // Auf den Bereich 0.0 bis 1.0 beschränken
+      return Math.Min(1.0, Math.Max(0.0, eMotorSollTaktung));
     }
   }
 }

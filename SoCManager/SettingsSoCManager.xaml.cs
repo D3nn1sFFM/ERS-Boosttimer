@@ -1,4 +1,5 @@
-﻿using Ownskit.Utils;
+﻿using Newtonsoft.Json;
+using Ownskit.Utils;
 using SharedClasses;
 using SharpDX.DirectInput;
 using SimHub.Plugins;
@@ -6,10 +7,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using static System.Net.Mime.MediaTypeNames;
 
 namespace SoCManager
 {
@@ -88,6 +92,12 @@ namespace SoCManager
       ceActive.IsChecked = Plugin.Settings.Enabled;
       teThrottle.Text = Plugin.Settings.ThrottleValue.ToString();
 
+      cePwmMode.IsChecked = Plugin.Settings.UsePedalModulation;
+      teThrottlePwm.Text = Plugin.Settings.PwmThrottleValue.ToString();
+
+      teThrottlePwm.Visibility = cePwmMode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+      lcThrottleActivationPwm.Visibility = cePwmMode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+
       var targetModeValue = Plugin.Settings.DefaultMode != null
       ? Plugin.Settings.DefaultMode.Mode
       : 0; // Fallback auf 0, wenn null
@@ -114,7 +124,7 @@ namespace SoCManager
           SimHub.Logging.Current.Error($"[Settings] Fehler beim Laden der Datei {file}: {ex.Message}");
         }
       }
-     
+
       gridTracks.ItemsSource = trackdata;
 
       if (this.trackdata != null || this.trackdata.Count != 0)
@@ -142,7 +152,7 @@ namespace SoCManager
 
           Listener.KeyDown += KeyEvent;
         });
-        
+
         // Liste, um alle aktivierten Geräte zu verwalten
         var activeDevices = deviceManager.GetAllDevices();
 
@@ -258,7 +268,7 @@ namespace SoCManager
         deviceManager.DirectInput.Dispose();
         Tweaks();
       }
-      catch(Exception ex)
+      catch (Exception ex)
       {
         SimHub.Logging.Current.Error($"[Task-Fehler] Unerwarteter Fehler: {ex.Message}");
         button.Dispatcher.Invoke(() => { button.IsEnabled = true; });
@@ -270,7 +280,7 @@ namespace SoCManager
 
       //Cancel
       escape = args.Key == System.Windows.Input.Key.Escape;
-      
+
     }
 
     private void BtnIncrement_Click(object sender, RoutedEventArgs e)
@@ -313,7 +323,7 @@ namespace SoCManager
       // CancellationTokenSource, um den Task sauber von außen zu stoppen
       CancellationTokenSource _cts = new CancellationTokenSource();
       // Starte den Controller-Task im Hintergrund
-      controllerTask = Task.Run(() => ReadControllerInput(_cts.Token,button));
+      controllerTask = Task.Run(() => ReadControllerInput(_cts.Token, button));
     }
 
     private void BoostKeyMap(object sender, RawKeyEventArgs args)
@@ -328,7 +338,7 @@ namespace SoCManager
       {
         if (button.Name == "btnIncrement")
           SetBoostKeyButton(IncrementKeyCode, IncrementKeyCode, button);
-        
+
         else if (button.Name == "btnDecrement")
           SetBoostKeyButton(DecrementKeyCode, DecrementKeyCode, button);
       }
@@ -385,6 +395,8 @@ namespace SoCManager
       Plugin.Settings.Enabled = ceActive.IsChecked ?? false;
       Plugin.Settings.ThrottleValue = int.Parse(teThrottle.Text);
 
+      Plugin.Settings.UsePedalModulation = cePwmMode.IsChecked ?? false;
+      Plugin.Settings.PwmThrottleValue = int.Parse(teThrottlePwm.Text);
       Plugin.Settings.DefaultMode = cbDefaultMode.SelectedItem as SocMode ?? new SocMode { Mode = 0, Name = "OFF", Value = 0 };
 
       Plugin.SaveCommonSettings("SocManager", Plugin.Settings);
@@ -395,7 +407,7 @@ namespace SoCManager
 
       SoCManagerPlugin.blockLoad = false;
 
-      dataLoader.DeleteFiles(SoCManagerPlugin.speicherPfad,toDeleteTracks);
+      dataLoader.DeleteFiles(SoCManagerPlugin.speicherPfad, toDeleteTracks);
 
       foreach (var track in trackdata)
       {
@@ -408,8 +420,6 @@ namespace SoCManager
           SimHub.Logging.Current.Error($"[Settings] Fehler beim Laden der Datei {track.TrackName}: {ex.Message}");
         }
       }
-
-      
     }
 
     private void BtnRevert_Click(object sender, RoutedEventArgs e)
@@ -433,6 +443,11 @@ namespace SoCManager
     private void CeActive_Click(object sender, RoutedEventArgs e)
     {
       Tweaks();
+
+      var senderCheckBox = sender as CheckBox;
+
+      teThrottlePwm.Visibility = senderCheckBox.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+      lcThrottleActivationPwm.Visibility = cePwmMode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void GridTracks_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -446,7 +461,7 @@ namespace SoCManager
         this.selectedTrack = grid.SelectedItem as TrackData;
         gridStraightdata.ItemsSource = selectedTrack.Straights;
 
-        if(this.selectedTrack.Straights == null || this.selectedTrack.Straights.Count == 0)
+        if (this.selectedTrack.Straights == null || this.selectedTrack.Straights.Count == 0)
         {
           btnDeleteStraight.IsEnabled = false;
           btnEditStraight.IsEnabled = false;
@@ -476,12 +491,12 @@ namespace SoCManager
 
     private void BtnEditStraight_Click(object sender, RoutedEventArgs e)
     {
-      if(!(gridStraightdata.SelectedItem is Straight straight))
+      if (!(gridStraightdata.SelectedItem is Straight straight))
         return;
 
       var index = selectedTrack.Straights.IndexOf(straight);
 
-      var editDialog = new DlgStraights( false, selectedTrack.Straights, straight, selectedTrack.TrackLength);
+      var editDialog = new DlgStraights(false, selectedTrack.Straights, straight, selectedTrack.TrackLength);
       editDialog.ShowDialog();
 
       var straightEdited = editDialog.Straight;
@@ -546,5 +561,237 @@ namespace SoCManager
     {
 
     }
+
+    // =========================================================================
+    // DRAG OVER: OVERLAY EINBLENDEN & PRÜFEN
+    // =========================================================================
+    private void FullWindow_DragEnter(object sender, DragEventArgs e)
+    {
+      if (e.Data.GetDataPresent(DataFormats.FileDrop))
+      {
+        e.Effects = DragDropEffects.Copy;
+        DragOverlay.Visibility = Visibility.Visible;
+      }
+      else
+      {
+        e.Effects = DragDropEffects.None;
+      }
+      e.Handled = true;
+    }
+
+    private void FullWindow_DragOver(object sender, DragEventArgs e)
+    {
+      if (e.Data.GetDataPresent(DataFormats.FileDrop))
+      {
+        e.Effects = DragDropEffects.Copy;
+      }
+      else
+      {
+        e.Effects = DragDropEffects.None;
+      }
+      e.Handled = true;
+    }
+
+    private void FullWindow_DragLeave(object sender, DragEventArgs e)
+    {
+      // Blendet das Overlay wieder aus, wenn die Maus das Fenster verlässt
+      DragOverlay.Visibility = Visibility.Collapsed;
+      e.Handled = true;
+    }
+
+    // =========================================================================
+    // DROP: NATIVE TOAST NOTIFICATION ANSTATT MESSAGEBOX
+    // =========================================================================
+    // =========================================================================
+    // DROP: NATIVE TOAST NOTIFICATION & AUTO-REFRESH DATAGRID
+    // =========================================================================
+    private void FullWindow_Drop(object sender, DragEventArgs e)
+    {
+      DragOverlay.Visibility = Visibility.Collapsed;
+
+      if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+
+      string[] dateien = (string[])e.Data.GetData(DataFormats.FileDrop);
+      if (dateien == null || dateien.Length == 0) return;
+
+      string quellDateiPfad = dateien[0];
+
+      // 1. ENDUNGSPRÜFUNG
+      if (!Path.GetExtension(quellDateiPfad).Equals(".json", StringComparison.OrdinalIgnoreCase))
+      {
+        ShowToast("Bitte nur eine .json Datei hineinziehen!", false);
+        return;
+      }
+
+      // 2. STRUKTUR- UND INHALTSPRÜFUNG GEGEN TRACKDATA
+      if (IstJsonStrukturGueltig(quellDateiPfad, out TrackData geladeneStrecke))
+      {
+        try
+        {
+          // Sicherstellen, dass der Zielordner existiert
+          if (string.IsNullOrWhiteSpace(SoCManagerPlugin.speicherPfad))
+          {
+            SoCManagerPlugin.speicherPfad = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "data");
+          }
+
+          if (!Directory.Exists(SoCManagerPlugin.speicherPfad))
+          {
+            Directory.CreateDirectory(SoCManagerPlugin.speicherPfad);
+          }
+
+          // 3. DATEN SPEICHERN VIA DATALOADER
+          string dateiName = $"{geladeneStrecke.TrackName}.json";
+          dataLoader.SaveData(SoCManagerPlugin.speicherPfad, dateiName, geladeneStrecke);
+
+          // 4. IN-MEMORY LISTE & DATAGRID AKTUALISIEREN
+          if (trackdata == null)
+          {
+            trackdata = new List<TrackData>();
+          }
+
+          // Falls die Strecke bereits in der Liste war (Re-Import), alte entfernen
+          var existierendeStrecke = trackdata.FirstOrDefault(t => t.TrackName.Equals(geladeneStrecke.TrackName, StringComparison.OrdinalIgnoreCase));
+          if (existierendeStrecke != null)
+          {
+            trackdata.Remove(existierendeStrecke);
+          }
+
+          // Neue Strecke hinzufügen
+          trackdata.Add(geladeneStrecke);
+
+          // UI-Refresh
+          gridTracks.ItemsSource = null;
+          gridTracks.ItemsSource = trackdata;
+          gridTracks.SelectedItem = geladeneStrecke;
+
+          // Optional: Lösch-Vormerkungen bereinigen, falls die Datei zuvor gelöscht werden sollte
+          if (toDeleteTracks != null && toDeleteTracks.Contains(geladeneStrecke.TrackName))
+          {
+            toDeleteTracks.Remove(geladeneStrecke.TrackName);
+          }
+
+          // Toast-Erfolgsmeldung
+          ShowToast($"Strecke '{geladeneStrecke.TrackName}' erfolgreich importiert!", true);
+        }
+        catch (Exception ex)
+        {
+          SimHub.Logging.Current.Error($"[Settings] Fehler beim Importieren/Speichern der Datei {quellDateiPfad}: {ex.Message}");
+          ShowToast($"Fehler beim Speichern: {ex.Message}", false);
+        }
+      }
+      else
+      {
+        ShowToast("Ungültige JSON-Struktur! Passt nicht zu TrackData.", false);
+      }
+    }
+
+    // =========================================================================
+    // ASYNCHRONE TOAST BENACHRICHTIGUNG (AUTO-HIDE NACH 4 SEKUNDEN)
+    // =========================================================================
+    private async void ShowToast(string message, bool isSuccess)
+    {
+      ToastText.Text = message;
+      ToastIcon.Text = isSuccess ? "✅" : "❌";
+
+      if (isSuccess)
+      {
+        ToastBanner.BorderBrush = Brushes.LimeGreen;
+        ToastBanner.Background = new SolidColorBrush(Color.FromArgb(230, 20, 50, 20)); // Dunkelgrün
+      }
+      else
+      {
+        ToastBanner.BorderBrush = Brushes.Red;
+        ToastBanner.Background = new SolidColorBrush(Color.FromArgb(230, 60, 20, 20)); // Dunkelrot
+      }
+
+      ToastBanner.Visibility = Visibility.Visible;
+
+      // Blockiert NICHT die Anwendung/das Spiel
+      await Task.Delay(4000);
+
+      ToastBanner.Visibility = Visibility.Collapsed;
+    }
+
+    // Helper für die Schema-Validierung
+    private bool IstJsonStrukturGueltig(string dateiPfad, out TrackData ergebnis)
+    {
+      ergebnis = null;
+
+      try
+      {
+        string jsonText = File.ReadAllText(dateiPfad);
+
+        var settings = new JsonSerializerSettings
+        {
+          MissingMemberHandling = MissingMemberHandling.Error // Verhindert fremde JSON-Formate
+        };
+
+        ergebnis = JsonConvert.DeserializeObject<TrackData>(jsonText, settings);
+        return ergebnis != null && ergebnis.IsValid();
+      }
+      catch
+      {
+        return false;
+      }
+    }
+
+    private void TeThrottle_PreviewTextInput(object sender, System.Windows.Input.TextCompositionEventArgs e)
+    {
+      try
+      {
+        e.Handled = IsNumeric(e.Text);
+      }
+      catch
+      {
+        e.Handled = false;
+      }
+    }
+
+    private void TeThrottlePwm_PreviewTextInput(object sender, System.Windows.Input.TextCompositionEventArgs e)
+    {
+      try
+      {
+        e.Handled = IsNumeric(e.Text);
+      }
+      catch
+      {
+        e.Handled = false;
+      }
+    }
+
+    private void TextBox_Pasting(object sender, DataObjectPastingEventArgs e)
+    {
+      if (e.DataObject.GetDataPresent(DataFormats.Text))
+      {
+        string text = (string)e.DataObject.GetData(DataFormats.Text);
+        Regex regex = new Regex("[^0-9]+");
+
+        // Bricht das Einfügen ab, wenn Buchstaben im Zwischenspeicher enthalten sind
+        if (regex.IsMatch(text) && NumberIsValid(Convert.ToInt32(text), 0, 100))
+        {
+          e.CancelCommand();
+        }
+      }
+      else
+      {
+        e.CancelCommand();
+      }
+    }
+
+    public static bool IsNumeric(string input)
+    {
+      if (string.IsNullOrEmpty(input)) return true;
+
+      // Erlaubt Ziffern und MAXIMAL EIN Trennzeichen (. oder ,) auch am Ende
+      Regex regex = new Regex(@"^\d*([.,]\d*)?$");
+
+      return regex.IsMatch(input);
+    }
+
+    public static bool NumberIsValid(int number, int min, int max)
+    {
+      return number >= min && number <= max;
+    }
   }
+  
 }

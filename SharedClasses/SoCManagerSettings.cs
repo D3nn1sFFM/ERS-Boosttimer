@@ -21,5 +21,9 @@ namespace SharedClasses
     public bool Enabled { get; set; }
 
     public int ThrottleValue { get; set; } = 99;
+
+    public bool UsePedalModulation { get; set; } = false;
+
+    public int PwmThrottleValue { get; set; } = 50;
   }
 }

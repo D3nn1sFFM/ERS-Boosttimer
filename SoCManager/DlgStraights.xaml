@@ -36,7 +36,7 @@
         <TextBox x:Name="teEnd" HorizontalAlignment="Right" Margin="0,65,30,0" TextWrapping="Wrap" Text="9999.99999999" VerticalAlignment="Top" Width="93" TextAlignment="Center" TextChanged="TeEnd_TextChanged"
                  PreviewTextInput="NumberValidationTextBox"
                 DataObject.Pasting="TextBox_Pasting"/>
-        <Label x:Name="lclength" Content="Länge" HorizontalAlignment="Left" Margin="10,98,0,0" VerticalAlignment="Top" Height="39" Width="128" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5">
+        <Label x:Name="lclength" Content="Länge" HorizontalAlignment="Left" Margin="10,77,0,0" VerticalAlignment="Top" Height="39" Width="128" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5">
             <Label.RenderTransform>
                 <TransformGroup>
                     <ScaleTransform/>
@@ -46,7 +46,7 @@
                 </TransformGroup>
             </Label.RenderTransform>
         </Label>
-        <TextBox x:Name="telength" HorizontalAlignment="Right" Margin="0,109,30,0" TextWrapping="Wrap" Text="9999.9999999999" 
+        <TextBox x:Name="telength" HorizontalAlignment="Right" Margin="0,88,30,0" TextWrapping="Wrap" Text="9999.9999999999" 
                  VerticalAlignment="Top" Width="195" 
                  TextAlignment="Center" 
                  TextChanged="Telength_TextChanged" 
@@ -54,6 +54,17 @@
                  DataObject.Pasting="TextBox_Pasting" IsEnabled="False"/>
         <Button x:Name="btnCancel" Content="Abbrechen" HorizontalAlignment="Left" Margin="285,150,0,0" VerticalAlignment="Top" Width="85" Click="BtnCancel_Click"/>
         <Button x:Name="btnOk" Content="Ok" HorizontalAlignment="Left" Margin="175,150,0,0" VerticalAlignment="Top" Width="85" Click="BtnOk_Click"/>
+        <Label x:Name="lcIgnore" Content="Ignorieren" HorizontalAlignment="Left" Margin="10,100,0,0" VerticalAlignment="Top" Height="39" Width="128" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5">
+            <Label.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform/>
+                    <SkewTransform/>
+                    <RotateTransform/>
+                    <TranslateTransform/>
+                </TransformGroup>
+            </Label.RenderTransform>
+        </Label>
+        <CheckBox x:Name="ceIgnore" Content="" HorizontalAlignment="Left" Margin="175,112,0,0" VerticalAlignment="Top"/>
 
     </Grid>
 </Window>

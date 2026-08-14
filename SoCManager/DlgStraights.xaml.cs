@@ -1,6 +1,7 @@
 ﻿using SharedClasses;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -14,6 +15,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
+using static System.Net.Mime.MediaTypeNames;
 
 namespace SoCManager
 {
@@ -49,22 +51,24 @@ namespace SoCManager
         teEnd.Text = this.Straight.EndMeter.ToString();
 
         telength.Text = CalculateLength(this.Straight.StartMeter, this.Straight.EndMeter).ToString();
+        ceIgnore.IsChecked = this.Straight.Ignore;
       }
       else
       {
         teStart.Text = "0";
         teEnd.Text = "0";
         telength.Text = "0";
+        ceIgnore.IsChecked = false;
       }
     }
 
     private void BtnOk_Click(object sender, RoutedEventArgs e)
     {
-      
-
       Straight.StartMeter = teStart.Text != "" ? Convert.ToDouble(teStart.Text) : 0;
       Straight.EndMeter = teEnd.Text != "" ? Convert.ToDouble(teEnd.Text) : 0;
       Straight.Length = CalculateLength(Straight.StartMeter, Straight.EndMeter);
+
+      Straight.Ignore = ceIgnore.IsChecked ?? false;
 
       if (CheckIfStraightExists(Straight.StartMeter, Straight.EndMeter) || Straight.Length <= 0 || Straight.EndMeter > trackLength || Straight.StartMeter < 0)
       {
@@ -144,7 +148,7 @@ namespace SoCManager
 
     private void TeStart_TextChanged(object sender, TextChangedEventArgs e)
     {
-      if (teEnd == null || teStart == null || telength == null)
+      if (teEnd == null || teStart == null || telength == null || !SettingsSoCManager.IsNumeric(teEnd.Text) || !SettingsSoCManager.IsNumeric(teStart.Text))
         return;
      var start = teStart.Text != "" ? Convert.ToDouble(teStart.Text) : 0;
       var end = teEnd.Text != "" ? Convert.ToDouble(teEnd.Text) : 0;
@@ -163,23 +167,44 @@ namespace SoCManager
     // Reagiert auf Tastatureingaben
     private void NumberValidationTextBox(object sender, TextCompositionEventArgs e)
     {
-      // Regex prüft, ob das eingegebene Zeichen KEINE Zahl (0-9) ist
-      Regex regex = new Regex("[^0-9]+");
-      e.Handled = regex.IsMatch(e.Text);
+      if (sender is TextBox textBox)
+      {
+        // 1. Zukünftigen Gesamttext simulieren
+        string futureText = textBox.Text
+            .Remove(textBox.SelectionStart, textBox.SelectionLength)
+            .Insert(textBox.SelectionStart, e.Text);
+
+        // 2. Den ZUKÜNFTIGEN Gesamttext prüfen
+        // Falls IsNumeric 'true' bei Gültigkeit zurückgibt, invertieren (!):
+        // e.Handled = true blockiert die Eingabe, wenn der Text UNGÜLTIG ist.
+        e.Handled = !SettingsSoCManager.IsNumeric(futureText);
+      }
     }
 
     // Reagiert auf Einfügen per Strg+V oder Kontextmenü
     private void TextBox_Pasting(object sender, DataObjectPastingEventArgs e)
     {
-      if (e.DataObject.GetDataPresent(DataFormats.Text))
+      if (sender is TextBox textBox && e.DataObject.GetDataPresent(DataFormats.Text))
       {
-        string text = (string)e.DataObject.GetData(DataFormats.Text);
-        Regex regex = new Regex("[^0-9]+");
+        string pastedText = (string)e.DataObject.GetData(DataFormats.Text);
 
-        // Bricht das Einfügen ab, wenn Buchstaben im Zwischenspeicher enthalten sind
-        if (regex.IsMatch(text))
+        // 1. Simuliere den Text, der NACH dem Einfügen im Feld stehen würde
+        string futureText = textBox.Text
+            .Remove(textBox.SelectionStart, textBox.SelectionLength)
+            .Insert(textBox.SelectionStart, pastedText);
+
+        // Regex: Muss mit Ziffern beginnen, DARF MAXIMAL EIN Komma/Punkt enthalten, gefolgt von Ziffern
+        // ^ = Textanfang, $ = Textende (verhindert Teiltreffer wie "35135......3253")
+        Regex regex = new Regex(@"^\d*([.,]\d*)?$");
+
+        // Bereichsprüfung (0 bis 100)
+        string normalizedText = futureText.Replace(',', '.');
+
+        // 2. Abbrechen, wenn der Gesamttext ungültig ist ODER nicht konvertiert werden kann ODER außerhalb von 0-100 liegt
+        if (!regex.IsMatch(futureText) ||
+            !double.TryParse(normalizedText, NumberStyles.Any, CultureInfo.InvariantCulture, out double parsedNumber))
         {
-          e.CancelCommand();
+          e.CancelCommand(); // Bricht das Einfügen komplett ab
         }
       }
       else

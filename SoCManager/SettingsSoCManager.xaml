@@ -5,8 +5,15 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:local="clr-namespace:SoCManager"
              mc:Ignorable="d" 
-             d:DesignHeight="450" d:DesignWidth="800" Loaded="Main_Loaded">
-    <Grid>
+             d:DesignHeight="450" d:DesignWidth="800" 
+             Loaded="Main_Loaded"
+             AllowDrop="True"
+             DragEnter="FullWindow_DragEnter"
+             DragOver="FullWindow_DragOver"
+             DragLeave="FullWindow_DragLeave"
+             Drop="FullWindow_Drop">
+
+    <Grid Background="Transparent">
         <Grid.RowDefinitions>
             <!-- Obere Zeile: TabControl bekommt den gesamten restlichen Platz (*) -->
             <RowDefinition Height="*" />
@@ -17,139 +24,153 @@
         <!-- TabControl in Zeile 0 -->
         <TabControl Grid.Row="0" Margin="0,0,0,10" Background="Transparent">
             <TabItem x:Name="tpSettings" Header="Einstellungen">
-                <Grid Background="Transparent" OpacityMask="Black">
+                <Grid Background="Transparent">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="98*"/>
-                        <ColumnDefinition Width="27*"/>
-                        <ColumnDefinition Width="27*"/>
-                        <ColumnDefinition Width="642*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Button x:Name="btnIncrement" Content="Zuweise" HorizontalAlignment="Left" Margin="124,65,0,0" VerticalAlignment="Top" Height="18" Width="311" Click="BtnIncrement_Click" Grid.Column="3"/>
-                    <Label x:Name="lcEMotorUp" Content="E-Motor Up" HorizontalAlignment="Left" Margin="8,55,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
-                        <Label.RenderTransform>
-                            <TransformGroup>
-                                <ScaleTransform/>
-                                <SkewTransform/>
-                                <RotateTransform/>
-                                <TranslateTransform/>
-                            </TransformGroup>
-                        </Label.RenderTransform>
-                    </Label>
-                    <Button x:Name="btnDecrement" Content="Zuweise" HorizontalAlignment="Left" Margin="124,99,0,0" VerticalAlignment="Top" Height="18" Width="311" Click="BtnDecrement_Click" Grid.Column="3"/>
-                    <Label x:Name="lcEMotorDown" Content="E-Motor Down" HorizontalAlignment="Left" Margin="8,88,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
-                        <Label.RenderTransform>
-                            <TransformGroup>
-                                <ScaleTransform/>
-                                <SkewTransform/>
-                                <RotateTransform/>
-                                <TranslateTransform/>
-                            </TransformGroup>
-                        </Label.RenderTransform>
-                    </Label>
-                    <Button x:Name="btnIncrementSoc" Content="Zuweise" HorizontalAlignment="Left" Margin="124,131,0,0" VerticalAlignment="Top" Height="18" Width="311" Click="BtnIncrementSoc_Click" Grid.Column="3"/>
-                    <Label x:Name="lcSocModeup" Content="SoC Mode Up" HorizontalAlignment="Left" Margin="8,121,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
-                        <Label.RenderTransform>
-                            <TransformGroup>
-                                <ScaleTransform/>
-                                <SkewTransform/>
-                                <RotateTransform/>
-                                <TranslateTransform/>
-                            </TransformGroup>
-                        </Label.RenderTransform>
-                    </Label>
-                    <Button x:Name="btnDecrementSoc" Content="Zuweise" HorizontalAlignment="Left" Margin="124,165,0,0" VerticalAlignment="Top" Height="18" Width="311" Click="BtnDecrementSoc_Click" Grid.Column="3"/>
-                    <Label x:Name="lcSocModeDown" Content="SoC Mode Down" HorizontalAlignment="Left" Margin="8,154,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
-                        <Label.RenderTransform>
-                            <TransformGroup>
-                                <ScaleTransform/>
-                                <SkewTransform/>
-                                <RotateTransform/>
-                                <TranslateTransform/>
-                            </TransformGroup>
-                        </Label.RenderTransform>
-                    </Label>
-                    <ComboBox x:Name="cbDefaultMode" HorizontalAlignment="Left" Margin="124,194,0,0" VerticalAlignment="Top" Width="311" SelectionChanged="CbDefaultMode_SelectionChanged" Grid.Column="3" Height="22"/>
-                    <Label x:Name="lcDefaultMode" Content="Default Mode" HorizontalAlignment="Left" Margin="8,189,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
-                        <Label.RenderTransform>
-                            <TransformGroup>
-                                <ScaleTransform/>
-                                <SkewTransform/>
-                                <RotateTransform/>
-                                <TranslateTransform/>
-                            </TransformGroup>
-                        </Label.RenderTransform>
-                    </Label>
-                    <Label x:Name="lcThrottleActivation" Content="Throttle Activation %" HorizontalAlignment="Left" Margin="8,220,0,0" VerticalAlignment="Top" Height="38" Width="268" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
-                        <Label.RenderTransform>
-                            <TransformGroup>
-                                <ScaleTransform/>
-                                <SkewTransform/>
-                                <RotateTransform/>
-                                <TranslateTransform/>
-                            </TransformGroup>
-                        </Label.RenderTransform>
-                    </Label>
-                    <TextBox x:Name="teThrottle" Grid.Column="3" Margin="124,230,0,0" TextWrapping="Wrap" Text="98%" VerticalAlignment="Top" TextAlignment="Center" TextChanged="TeThrottle_TextChanged" HorizontalAlignment="Left" Width="311" Height="18"/>
-                    <Label x:Name="leEnabled" Content="Aktiviert" HorizontalAlignment="Left" Margin="10,19,0,0" VerticalAlignment="Top" Height="39" Width="178" Foreground="White" FontSize="20" RenderTransformOrigin="0.5,0.5" Grid.ColumnSpan="4">
-                        <Label.RenderTransform>
-                            <TransformGroup>
-                                <ScaleTransform/>
-                                <SkewTransform/>
-                                <RotateTransform/>
-                                <TranslateTransform/>
-                            </TransformGroup>
-                        </Label.RenderTransform>
-                    </Label>
-                    <CheckBox x:Name="ceActive" Grid.Column="3" HorizontalAlignment="Left" Margin="124,31,0,0" VerticalAlignment="Top" Click="CeActive_Click" Height="15" Width="16"/>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Aktiviert -->
+                    <Label x:Name="leEnabled" Content="Aktiviert" Foreground="White" FontSize="18" Margin="10,5"/>
+                    <CheckBox x:Name="ceActive" Grid.Column="1" VerticalAlignment="Center" Margin="10,5" Click="CeActive_Click"/>
+
+                    <!-- E-Motor Up -->
+                    <Label x:Name="lcEMotorUp" Grid.Row="1" Content="E-Motor Up" Foreground="White" FontSize="18" Margin="10,5"/>
+                    <Button x:Name="btnIncrement" Grid.Row="1" Grid.Column="1" Content="Zuweisen" Height="25" Width="200" HorizontalAlignment="Left" Margin="10,5" Click="BtnIncrement_Click"/>
+
+                    <!-- E-Motor Down -->
+                    <Label x:Name="lcEMotorDown" Grid.Row="2" Content="E-Motor Down" Foreground="White" FontSize="18" Margin="10,5"/>
+                    <Button x:Name="btnDecrement" Grid.Row="2" Grid.Column="1" Content="Zuweisen" Height="25" Width="200" HorizontalAlignment="Left" Margin="10,5" Click="BtnDecrement_Click"/>
+
+                    <!-- SoC Mode Up -->
+                    <Label x:Name="lcSocModeup" Grid.Row="3" Content="SoC Mode Up" Foreground="White" FontSize="18" Margin="10,5"/>
+                    <Button x:Name="btnIncrementSoc" Grid.Row="3" Grid.Column="1" Content="Zuweisen" Height="25" Width="200" HorizontalAlignment="Left" Margin="10,5" Click="BtnIncrementSoc_Click"/>
+
+                    <!-- SoC Mode Down -->
+                    <Label x:Name="lcSocModeDown" Grid.Row="4" Content="SoC Mode Down" Foreground="White" FontSize="18" Margin="10,5"/>
+                    <Button x:Name="btnDecrementSoc" Grid.Row="4" Grid.Column="1" Content="Zuweisen" Height="25" Width="200" HorizontalAlignment="Left" Margin="10,5" Click="BtnDecrementSoc_Click"/>
+
+                    <!-- Default Mode -->
+                    <Label x:Name="lcDefaultMode" Grid.Row="5" Content="Default Mode" Foreground="White" FontSize="18" Margin="10,5"/>
+                    <ComboBox x:Name="cbDefaultMode" Grid.Row="5" Grid.Column="1" Height="25" Width="200" HorizontalAlignment="Left" Margin="10,5" SelectionChanged="CbDefaultMode_SelectionChanged"/>
+
+                    <!-- Throttle Activation % -->
+                    <Label x:Name="lcThrottleActivation" Grid.Row="6" Content="Throttle Activation %" Foreground="White" FontSize="18" Margin="10,5"/>
+                    <TextBox x:Name="teThrottle" Grid.Row="6" Grid.Column="1" Text="98" Height="25" Width="200" HorizontalAlignment="Left" Margin="10,5" TextAlignment="Center" TextChanged="TeThrottle_TextChanged" PreviewTextInput="TeThrottle_PreviewTextInput" DataObject.Pasting="TextBox_Pasting"/>
+
+                    <!-- PWM Mode -->
+                    <Label x:Name="lePwmMode" Grid.Row="7" Content="PWM Mode" Foreground="White" FontSize="18" Margin="10,5"/>
+                    <StackPanel Grid.Row="7" Grid.Column="1" Orientation="Horizontal">
+                        <CheckBox x:Name="cePwmMode" VerticalAlignment="Center" Margin="10,5" Click="CeActive_Click"/>
+                        <Label x:Name="lcThrottleActivationPwm" Content="PWM Throttle %" Foreground="White" FontSize="14" VerticalAlignment="Center" Margin="20,0,5,0"/>
+                        <TextBox x:Name="teThrottlePwm" Text="98" Height="25" Width="60" VerticalAlignment="Center" TextAlignment="Center" TextChanged="TeThrottle_TextChanged" PreviewTextInput="TeThrottlePwm_PreviewTextInput" DataObject.Pasting="TextBox_Pasting"/>
+                    </StackPanel>
                 </Grid>
             </TabItem>
+
             <TabItem x:Name="tpTracks" Header="Streckendaten">
                 <Grid Background="Transparent">
-                    <DataGrid x:Name="gridTracks" d:ItemsSource="{d:SampleData ItemCount=5}" Margin="0,0,397,54" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" SelectionChanged="GridTracks_SelectionChanged" IsReadOnly="True">
-                        <DataGrid.Columns>
-                            <!-- Spalte 1: Bindet an die Eigenschaft "Name" -->
-                            <DataGridTextColumn Header="Strecke" 
-                            Binding="{Binding TrackName}" 
-                            Width="*" />
-                        </DataGrid.Columns>
-                    </DataGrid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
 
-                    <DataGrid x:Name="gridStraightdata" d:ItemsSource="{d:SampleData ItemCount=5}" Margin="402,0,0,54" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="Gerade: Beginn" 
-                            Binding="{Binding StartMeter}" 
-                            Width="*" />
+                    <!-- Linke Spalte: Strecken -->
+                    <Grid Grid.Column="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <DataGrid x:Name="gridTracks" d:ItemsSource="{d:SampleData ItemCount=5}" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" SelectionChanged="GridTracks_SelectionChanged" IsReadOnly="True" Margin="0,0,0,10">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Strecke" Binding="{Binding TrackName}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Left">
+                            <Button x:Name="btnAddTrack" Content="Hinzufügen" Margin="0,0,10,0" Padding="10,5" Click="BtnAddTrack_Click" IsEnabled="False"/>
+                            <Button x:Name="btnEditTrack" Content="Edit" Margin="0,0,10,0" Padding="15,5" Click="btnEditTrack_Click" IsEnabled="False"/>
+                            <Button x:Name="btnDeleteTrack" Content="Entfernen" Padding="10,5" Click="BtnDeleteTrack_Click"/>
+                        </StackPanel>
+                    </Grid>
 
-                            <DataGridTextColumn Header="Ende" 
-                            Binding="{Binding EndMeter}" 
-                            Width="*" />
-
-                            <DataGridTextColumn Header="Länge" 
-                            Binding="{Binding Length}" 
-                            Width="*" />
-                        </DataGrid.Columns>
-
-
-                    </DataGrid>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,397,29">
-                        <Button x:Name="btnAddTrack" Content="Hinzufügen" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Click="BtnAddTrack_Click" IsEnabled="False"/>
-                        <Button x:Name="btnEditTrack" Content="Edit" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Width="65" Click="btnEditTrack_Click" IsEnabled="False"/>
-                        <Button x:Name="btnDeleteTrack" Content="Entfernen" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Width="65" Click="BtnDeleteTrack_Click"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="402,0,0,29">
-                        <Button x:Name="btnAddStraight" Content="Hinzufügen" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Click="BtnAddStraight_Click"/>
-                        <Button x:Name="btnEditStraight" Content="Edit" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Width="65" Click="BtnEditStraight_Click"/>
-                        <Button x:Name="btnDeleteStraight" Content="Entfernen" HorizontalAlignment="Left" Margin="0,0,10,0" VerticalAlignment="Top" Width="65" Click="BtnDeleteStraight_Click"/>
-                    </StackPanel>
-
+                    <!-- Rechte Spalte: Geraden -->
+                    <Grid Grid.Column="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <DataGrid x:Name="gridStraightdata" d:ItemsSource="{d:SampleData ItemCount=5}" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True" Margin="0,0,0,10">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Gerade: Beginn" Binding="{Binding StartMeter}" Width="*" />
+                                <DataGridTextColumn Header="Ende" Binding="{Binding EndMeter}" Width="*" />
+                                <DataGridTextColumn Header="Länge" Binding="{Binding Length}" Width="*" />
+                                <DataGridTextColumn Header="Ignorieren" Binding="{Binding Ignore}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Left">
+                            <Button x:Name="btnAddStraight" Content="Hinzufügen" Margin="0,0,10,0" Padding="10,5" Click="BtnAddStraight_Click"/>
+                            <Button x:Name="btnEditStraight" Content="Edit" Margin="0,0,10,0" Padding="15,5" Click="BtnEditStraight_Click"/>
+                            <Button x:Name="btnDeleteStraight" Content="Entfernen" Padding="10,5" Click="BtnDeleteStraight_Click"/>
+                        </StackPanel>
+                    </Grid>
                 </Grid>
             </TabItem>
         </TabControl>
 
-        <!-- Untere Zeile für die Haupt-Buttons -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="13,0,13,10">
-            <Button x:Name="BtnApply" Content="Apply" Width="207" Height="41" FontSize="18" FontFamily="Segoe UI Black" Click="BtnApply_Click" Margin="0,0,7,0"/>
-            <Button x:Name="BtnRevert" Content="Revert" Width="105" Height="41" FontSize="18" FontFamily="Segoe UI Black" Click="BtnRevert_Click"/>
+        <!-- Untere Zeile für Haupt-Buttons -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="10,0,10,10">
+            <Button x:Name="BtnApply" Content="Apply" Width="207" Height="41" FontSize="18" FontWeight="Bold" Click="BtnApply_Click" Margin="0,0,10,0"/>
+            <Button x:Name="BtnRevert" Content="Revert" Width="105" Height="41" FontSize="18" FontWeight="Bold" Click="BtnRevert_Click"/>
         </StackPanel>
+
+        <!-- =================================================================== -->
+        <!-- OVERLAYS & TOASTS (Ganz unten im Grid, damit sie über allem liegen) -->
+        <!-- =================================================================== -->
+        <Border x:Name="DragOverlay"
+                Grid.RowSpan="2"
+                Visibility="Collapsed"
+                IsHitTestVisible="False"
+                Background="#EE111111"
+                BorderBrush="#00FF00"
+                BorderThickness="4"
+                CornerRadius="12"
+                Margin="10">
+
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock x:Name="OverlayIcon" Text="📥" FontSize="48" HorizontalAlignment="Center"/>
+                <TextBlock x:Name="OverlayText" Text="JSON-Preset hier ablegen" Foreground="White" FontSize="18" FontWeight="Bold" Margin="0,15,0,0" HorizontalAlignment="Center"/>
+                <TextBlock x:Name="OverlaySubtext" Text="Wird automatisch importiert und validiert" Foreground="#AAAAAA" FontSize="12" Margin="0,5,0,0" HorizontalAlignment="Center"/>
+            </StackPanel>
+        </Border>
+
+        <Border x:Name="ToastBanner"
+                Grid.RowSpan="2"
+                Visibility="Collapsed"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Center"
+                Margin="0,15,0,0"
+                Padding="16,10"
+                CornerRadius="6"
+                Background="#2D2D2D"
+                BorderThickness="1"
+                BorderBrush="#444444"
+                IsHitTestVisible="False">
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                <TextBlock x:Name="ToastIcon" Text="✅" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ToastText" Text="Statusmeldung" Foreground="White" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </StackPanel>
+        </Border>
     </Grid>
 </UserControl>
