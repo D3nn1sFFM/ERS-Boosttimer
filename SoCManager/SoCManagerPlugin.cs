@@ -819,6 +819,8 @@ namespace SoCManager
           }
         }
       }
+      else
+        sollBoostenAnSein = false;
 
       // =========================================================================
       // TASTEN-TRIGGERSYNCHRONISATION
@@ -828,9 +830,13 @@ namespace SoCManager
         letzterBefehlWarBoost = true;
         TriggerMappingWechsel(Settings.IncrementButton, true);
       }
-      else if (!sollBoostenAnSein && letzterBefehlWarBoost)
+      else if (!sollBoostenAnSein)
       {
         letzterBefehlWarBoost = false;
+        TriggerMappingWechsel(Settings.DecrementButton, false);
+      }
+      else
+      {
         TriggerMappingWechsel(Settings.DecrementButton, false);
       }
     }
