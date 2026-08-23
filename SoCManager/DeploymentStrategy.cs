@@ -1,4 +1,4 @@
-using SharedClasses;
+﻿using SharedClasses;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -18,6 +18,8 @@ namespace SoCManager
 
       if (Zones == null)
         Zones = new List<StraightDeploymentStrategy>();
+
+      Zones = Zones.Where(x => x != null).ToList();
 
       var zone = Zones.FirstOrDefault(x =>
         Math.Abs(x.BaseStartMeter - straight.StartMeter) < 0.5 &&

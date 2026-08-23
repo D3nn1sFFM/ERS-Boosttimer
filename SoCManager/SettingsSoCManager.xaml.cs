@@ -47,10 +47,7 @@ namespace SoCManager
     private DeviceManager deviceManager = new DeviceManager();
     private readonly List<SocMode> _modes;
 
-    private TrackData selectedTrack;
-    private List<TrackData> trackdata;
-
-    private List<string> toDeleteTracks;
+    private List<TrackData> trackdata = new List<TrackData>();
     private readonly DataLoader dataLoader = new DataLoader();
 
     // V2.2: separate Deployment-Strategien (Track-JSON bleibt unveraendert)
@@ -59,6 +56,7 @@ namespace SoCManager
     private List<StraightDeploymentStrategyRow> strategyRows = new List<StraightDeploymentStrategyRow>();
     private StraightDeploymentStrategyRow selectedStrategyRow;
     private bool loadingZoneEditor = false;
+    private bool reloadingStrategyTracks = false;
     private DispatcherTimer liveStatusTimer;
     public SettingsSoCManager()
     {
@@ -152,35 +150,8 @@ namespace SoCManager
       BtnApply.IsEnabled = false;
       BtnRevert.IsEnabled = false;
 
-      SoCManagerPlugin.speicherPfad = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "data");
-      trackdata = new List<TrackData>();
-      foreach (var file in Directory.GetFiles(SoCManagerPlugin.speicherPfad, "*.json"))
-      {
-        try
-        {
-          var trackData = dataLoader.LoadData<TrackData>(SoCManagerPlugin.speicherPfad, Path.GetFileName(file));
-          trackdata.Add(trackData);
-        }
-        catch (Exception ex)
-        {
-          SimHub.Logging.Current.Error($"[Settings] Fehler beim Laden der Datei {file}: {ex.Message}");
-        }
-      }
-
-      gridTracks.ItemsSource = trackdata;
-
-      if (this.trackdata != null || this.trackdata.Count != 0)
-        gridTracks.SelectedIndex = 0;
-
-      toDeleteTracks = new List<string>();
-
       deploymentStrategyPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "strategy");
-      cbStrategyTrack.ItemsSource = trackdata;
-      cbStrategyTrack.DisplayMemberPath = "TrackName";
-      if (trackdata != null && trackdata.Count > 0)
-        cbStrategyTrack.SelectedIndex = 0;
-      else
-        gridStrategyZones.ItemsSource = null;
+      ReloadTrackDataForStrategy();
 
     }
 
@@ -473,19 +444,8 @@ namespace SoCManager
 
       SoCManagerPlugin.blockLoad = false;
 
-      dataLoader.DeleteFiles(SoCManagerPlugin.speicherPfad, toDeleteTracks);
-
-      foreach (var track in trackdata)
-      {
-        try
-        {
-          dataLoader.SaveData(SoCManagerPlugin.speicherPfad, $"{track.TrackName}.json", track);
-        }
-        catch (Exception ex)
-        {
-          SimHub.Logging.Current.Error($"[Settings] Fehler beim Laden der Datei {track.TrackName}: {ex.Message}");
-        }
-      }
+      // Die automatisch gelernten Track-JSONs sind ab V2.2 in der UI nur noch Basisdaten.
+      // Gespeichert werden hier ausschließlich die separaten Fahrer-/Deployment-Strategien.
 
       // V2.2: Fahrerstrategie getrennt von den automatisch gelernten Trackdaten speichern.
       CommitZoneEditorToSelection();
@@ -581,6 +541,144 @@ namespace SoCManager
       }
     }
 
+    private string ResolveTrackDataPath()
+    {
+      var candidates = new List<string>();
+
+      if (!string.IsNullOrWhiteSpace(SoCManagerPlugin.speicherPfad))
+        candidates.Add(SoCManagerPlugin.speicherPfad);
+
+      candidates.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "data"));
+
+      string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+      if (!string.IsNullOrWhiteSpace(programFilesX86))
+        candidates.Add(Path.Combine(programFilesX86, "SimHub", "SoCManager", "data"));
+
+      // Bevorzugt einen existierenden Ordner, der tatsächlich Track-JSONs enthält.
+      foreach (string candidate in candidates.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase))
+      {
+        try
+        {
+          if (Directory.Exists(candidate) && Directory.GetFiles(candidate, "*.json").Length > 0)
+            return candidate;
+        }
+        catch { }
+      }
+
+      // Falls noch keine Track-Datei existiert, Standardpfad für die aktuelle Laufzeit verwenden.
+      string fallback = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "data");
+      if (!Directory.Exists(fallback))
+        Directory.CreateDirectory(fallback);
+      return fallback;
+    }
+
+    private void ReloadTrackDataForStrategy(string preferredTrackName = null)
+    {
+      // Aktuelle Eingaben zuerst in das In-Memory-Strategieobjekt übernehmen.
+      CommitZoneEditorToSelection();
+
+      string previouslySelected = preferredTrackName;
+      if (string.IsNullOrWhiteSpace(previouslySelected) &&
+          cbStrategyTrack != null &&
+          cbStrategyTrack.SelectedItem is TrackData previousTrack)
+      {
+        previouslySelected = previousTrack.TrackName;
+      }
+
+      string dataPath = ResolveTrackDataPath();
+      SoCManagerPlugin.speicherPfad = dataPath;
+
+      var loadedTracks = new List<TrackData>();
+
+      try
+      {
+        foreach (var file in Directory.GetFiles(dataPath, "*.json"))
+        {
+          try
+          {
+            var loaded = dataLoader.LoadData<TrackData>(dataPath, Path.GetFileName(file));
+
+            if (loaded == null || !loaded.IsValid())
+            {
+              SimHub.Logging.Current.Warn($"[V2.2 Strategy] Ungültige Track-Datei übersprungen: {file}");
+              continue;
+            }
+
+            // Nur für die Anzeige bereinigen. Die Track-JSON selbst wird NICHT verändert.
+            loaded.Straights = (loaded.Straights ?? new List<Straight>())
+              .Where(s => s != null &&
+                          s.Length > 0 &&
+                          s.StartMeter >= 0 &&
+                          s.EndMeter >= 0)
+              .OrderBy(s => s.StartMeter)
+              .ToList();
+
+            if (loaded.Straights.Count == 0)
+            {
+              SimHub.Logging.Current.Warn($"[V2.2 Strategy] Keine gültigen Geraden in: {file}");
+              continue;
+            }
+
+            loadedTracks.Add(loaded);
+          }
+          catch (Exception ex)
+          {
+            SimHub.Logging.Current.Error($"[V2.2 Strategy] Fehler beim Laden der Track-Datei {file}: {ex.Message}");
+          }
+        }
+      }
+      catch (Exception ex)
+      {
+        SimHub.Logging.Current.Error($"[V2.2 Strategy] Track-Verzeichnis konnte nicht gelesen werden: {ex.Message}");
+      }
+
+      // Falls mehrere JSON-Dateien denselben TrackName enthalten:
+      // immer den Datensatz mit den meisten gültigen Geraden verwenden.
+      trackdata = loadedTracks
+        .Where(x => x != null)
+        .GroupBy(x => x.TrackName, StringComparer.OrdinalIgnoreCase)
+        .Select(g => g
+          .OrderByDescending(x => x.Straights != null ? x.Straights.Count : 0)
+          .First())
+        .OrderBy(x => x.TrackName)
+        .ToList();
+
+      TrackData toSelect = null;
+      if (!string.IsNullOrWhiteSpace(previouslySelected))
+      {
+        toSelect = trackdata.FirstOrDefault(x =>
+          string.Equals(x.TrackName, previouslySelected, StringComparison.OrdinalIgnoreCase));
+      }
+
+      if (toSelect == null && trackdata.Count > 0)
+        toSelect = trackdata[0];
+
+      reloadingStrategyTracks = true;
+      try
+      {
+        cbStrategyTrack.ItemsSource = null;
+        cbStrategyTrack.DisplayMemberPath = "TrackName";
+        cbStrategyTrack.ItemsSource = trackdata;
+        cbStrategyTrack.SelectedItem = toSelect;
+      }
+      finally
+      {
+        reloadingStrategyTracks = false;
+      }
+
+      if (tbStrategyDataSource != null)
+        tbStrategyDataSource.Text = $"Datenquelle: {dataPath}";
+
+      // Wichtig: Nicht darauf verlassen, dass WPF SelectionChanged beim Reload
+      // in der gewünschten Reihenfolge auslöst. Die Tabelle explizit aufbauen.
+      LoadTrackIntoStrategyEditor(toSelect);
+    }
+
+    private void BtnReloadStrategyTracks_Click(object sender, RoutedEventArgs e)
+    {
+      ReloadTrackDataForStrategy();
+    }
+
     private string BuildStrategyFileName(string trackName)
     {
       string safe = string.Join("_", (trackName ?? "UnknownTrack").Split(Path.GetInvalidFileNameChars()));
@@ -593,35 +691,40 @@ namespace SoCManager
         return null;
 
       TrackDeploymentStrategy strategy;
-      if (deploymentStrategies.TryGetValue(track.TrackName, out strategy))
-        return strategy;
-
-      if (string.IsNullOrWhiteSpace(deploymentStrategyPath))
-        deploymentStrategyPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "strategy");
-
-      strategy = dataLoader.LoadData<TrackDeploymentStrategy>(deploymentStrategyPath, BuildStrategyFileName(track.TrackName));
-      if (strategy == null)
+      if (!deploymentStrategies.TryGetValue(track.TrackName, out strategy))
       {
-        strategy = new TrackDeploymentStrategy
+        if (string.IsNullOrWhiteSpace(deploymentStrategyPath))
+          deploymentStrategyPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "strategy");
+
+        strategy = dataLoader.LoadData<TrackDeploymentStrategy>(deploymentStrategyPath, BuildStrategyFileName(track.TrackName));
+        if (strategy == null)
         {
-          TrackName = track.TrackName,
-          TrackLength = track.TrackLength,
-          Zones = new List<StraightDeploymentStrategy>()
-        };
+          strategy = new TrackDeploymentStrategy
+          {
+            TrackName = track.TrackName,
+            TrackLength = track.TrackLength,
+            Zones = new List<StraightDeploymentStrategy>()
+          };
+        }
+
+        deploymentStrategies[track.TrackName] = strategy;
       }
 
+      // Auch nach einem Track-Reload die vorhandene Fahrerstrategie behalten,
+      // aber Länge und neu erkannte Geraden mit den aktuellen Basisdaten synchronisieren.
       strategy.TrackName = track.TrackName;
       strategy.TrackLength = track.TrackLength;
       if (strategy.Zones == null)
         strategy.Zones = new List<StraightDeploymentStrategy>();
+      else
+        strategy.Zones = strategy.Zones.Where(x => x != null).ToList();
 
       if (track.Straights != null)
       {
-        foreach (var straight in track.Straights)
+        foreach (var straight in track.Straights.Where(x => x != null))
           strategy.GetOrCreateZone(straight);
       }
 
-      deploymentStrategies[track.TrackName] = strategy;
       return strategy;
     }
 
@@ -645,39 +748,139 @@ namespace SoCManager
 
     private void CbStrategyTrack_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-      CommitZoneEditorToSelection();
+      if (reloadingStrategyTracks)
+        return;
 
-      var track = cbStrategyTrack.SelectedItem as TrackData;
+      CommitZoneEditorToSelection();
+      LoadTrackIntoStrategyEditor(cbStrategyTrack.SelectedItem as TrackData);
+    }
+
+    private void LoadTrackIntoStrategyEditor(TrackData track)
+    {
+      selectedStrategyRow = null;
+
       if (track == null || track.Straights == null)
       {
         strategyRows = new List<StraightDeploymentStrategyRow>();
-        gridStrategyZones.ItemsSource = null;
+        if (tbStrategyOverview != null)
+          tbStrategyOverview.Text = "Keine Streckendaten geladen.";
+        if (cbStrategyStraight != null)
+          cbStrategyStraight.Items.Clear();
         ClearZoneEditor();
+
+        if (tbStrategyTrackInfo != null)
+          tbStrategyTrackInfo.Text = "-";
+
         return;
       }
 
-      var strategy = GetOrLoadDeploymentStrategy(track);
-      strategyRows = track.Straights.Select(straight => new StraightDeploymentStrategyRow
-      {
-        BaseStraight = straight,
-        Strategy = strategy.GetOrCreateZone(straight),
-        TrackLength = track.TrackLength
-      }).ToList();
+      var validStraights = track.Straights
+        .Where(straight => straight != null &&
+                           straight.Length > 0 &&
+                           straight.StartMeter >= 0 &&
+                           straight.EndMeter >= 0)
+        .OrderBy(straight => straight.StartMeter)
+        .ToList();
 
-      gridStrategyZones.ItemsSource = strategyRows;
+      if (tbStrategyTrackInfo != null)
+        tbStrategyTrackInfo.Text = $"{track.TrackLength:F0} m | {validStraights.Count} Geraden";
+
+      SimHub.Logging.Current.Info(
+        $"[V2.2.1 Strategy] {track.TrackName}: {validStraights.Count} Geraden -> " +
+        string.Join(", ", validStraights.Select(x => $"{x.StartMeter:F0}-{x.EndMeter:F0}")));
+
+      var strategy = GetOrLoadDeploymentStrategy(track);
+      if (strategy == null)
+      {
+        strategy = new TrackDeploymentStrategy
+        {
+          TrackName = track.TrackName,
+          TrackLength = track.TrackLength,
+          Zones = new List<StraightDeploymentStrategy>()
+        };
+      }
+
+      strategyRows = new List<StraightDeploymentStrategyRow>();
+      foreach (var straight in validStraights)
+      {
+        try
+        {
+          var zone = strategy.GetOrCreateZone(straight);
+          if (zone == null)
+          {
+            zone = new StraightDeploymentStrategy
+            {
+              BaseStartMeter = straight.StartMeter,
+              BaseEndMeter = straight.EndMeter,
+              StartOffsetMeters = 0,
+              EndOffsetMeters = 0,
+              PriorityPercent = 100,
+              MaxDeploymentPercent = 100,
+              Enabled = true
+            };
+          }
+
+          strategyRows.Add(new StraightDeploymentStrategyRow
+          {
+            BaseStraight = straight,
+            Strategy = zone,
+            TrackLength = track.TrackLength
+          });
+        }
+        catch (Exception ex)
+        {
+          SimHub.Logging.Current.Error($"[V2.2.1 Strategy] Gerade {straight.StartMeter:F0}-{straight.EndMeter:F0} konnte nicht vorbereitet werden: {ex.Message}");
+
+          strategyRows.Add(new StraightDeploymentStrategyRow
+          {
+            BaseStraight = straight,
+            Strategy = new StraightDeploymentStrategy
+            {
+              BaseStartMeter = straight.StartMeter,
+              BaseEndMeter = straight.EndMeter,
+              PriorityPercent = 100,
+              MaxDeploymentPercent = 100,
+              Enabled = true
+            },
+            TrackLength = track.TrackLength
+          });
+        }
+      }
+
+      RefreshStrategyGrid();
+
       if (strategyRows.Count > 0)
-        gridStrategyZones.SelectedIndex = 0;
+      {
+        loadingZoneEditor = true;
+        try
+        {
+          cbStrategyStraight.SelectedIndex = 0;
+        }
+        finally
+        {
+          loadingZoneEditor = false;
+        }
+        selectedStrategyRow = strategyRows[0];
+        LoadZoneEditorFromSelection();
+      }
       else
+      {
         ClearZoneEditor();
+      }
     }
 
-    private void GridStrategyZones_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void CbStrategyStraight_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
       if (loadingZoneEditor)
         return;
 
       CommitZoneEditorToSelection();
-      selectedStrategyRow = gridStrategyZones.SelectedItem as StraightDeploymentStrategyRow;
+
+      int index = cbStrategyStraight.SelectedIndex;
+      selectedStrategyRow = index >= 0 && index < strategyRows.Count
+        ? strategyRows[index]
+        : null;
+
       LoadZoneEditorFromSelection();
     }
 
@@ -762,17 +965,45 @@ namespace SoCManager
 
     private void RefreshStrategyGrid()
     {
-      if (gridStrategyZones == null)
+      if (tbStrategyOverview == null || cbStrategyStraight == null)
         return;
+
+      int selectedIndex = cbStrategyStraight.SelectedIndex;
 
       bool oldLoadingState = loadingZoneEditor;
       loadingZoneEditor = true;
       try
       {
-        var selected = selectedStrategyRow;
-        gridStrategyZones.Items.Refresh();
-        if (selected != null)
-          gridStrategyZones.SelectedItem = selected;
+        var overviewLines = new List<string>();
+        cbStrategyStraight.Items.Clear();
+
+        for (int i = 0; i < strategyRows.Count; i++)
+        {
+          var row = strategyRows[i];
+          if (row == null || row.BaseStraight == null)
+            continue;
+
+          string active = row.Enabled ? "AN" : "AUS";
+          string line =
+            $"{i + 1,2}. Basis {row.BaseStartMeter,5:F0} → {row.BaseEndMeter,5:F0} m | " +
+            $"Deploy {row.EffectiveStartMeter,5:F0} → {row.EffectiveEndMeter,5:F0} m | " +
+            $"Start {FormatSigned(row.StartOffsetMeters),6} m | Ende {FormatSigned(row.EndOffsetMeters),6} m | " +
+            $"Prio {row.PriorityPercent,3}% | PWM {row.MaxDeploymentPercent,3}% | {active}";
+
+          overviewLines.Add(line);
+          cbStrategyStraight.Items.Add($"Gerade {i + 1}: {row.BaseStartMeter:F0} → {row.BaseEndMeter:F0} m (Länge {row.Length:F0} m)");
+        }
+
+        tbStrategyOverview.Text = overviewLines.Count > 0
+          ? string.Join(Environment.NewLine, overviewLines)
+          : "Keine gültigen Geraden gefunden.";
+
+        if (strategyRows.Count > 0)
+        {
+          if (selectedIndex < 0 || selectedIndex >= strategyRows.Count)
+            selectedIndex = 0;
+          cbStrategyStraight.SelectedIndex = selectedIndex;
+        }
       }
       finally
       {
@@ -840,118 +1071,6 @@ namespace SoCManager
       LoadZoneEditorFromSelection();
       RefreshStrategyGrid();
       Tweaks();
-    }
-
-    private void GridTracks_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-      var grid = sender as DataGrid;
-
-      if (grid.SelectedItem is TrackData selectedTrack)
-      {
-        // Hier können Sie die Logik implementieren, um die ausgewählte Strecke zu bearbeiten
-        SimHub.Logging.Current.Info($"[Settings] Ausgewählte Strecke: {selectedTrack.TrackName}");
-        this.selectedTrack = grid.SelectedItem as TrackData;
-        gridStraightdata.ItemsSource = selectedTrack.Straights;
-
-        if (this.selectedTrack.Straights == null || this.selectedTrack.Straights.Count == 0)
-        {
-          btnDeleteStraight.IsEnabled = false;
-          btnEditStraight.IsEnabled = false;
-          gridStraightdata.ItemsSource = null;
-          return;
-        }
-        else
-        {
-          btnDeleteStraight.IsEnabled = true;
-          btnEditStraight.IsEnabled = true;
-        }
-      }
-    }
-
-    private void BtnDeleteStraight_Click(object sender, RoutedEventArgs e)
-    {
-      if (!(gridStraightdata.SelectedItem is Straight straight))
-        return;
-
-      this.selectedTrack.Straights.Remove(straight);
-
-      gridStraightdata.ItemsSource = null;
-      gridStraightdata.ItemsSource = selectedTrack.Straights;
-
-      Tweaks();
-    }
-
-    private void BtnEditStraight_Click(object sender, RoutedEventArgs e)
-    {
-      if (!(gridStraightdata.SelectedItem is Straight straight))
-        return;
-
-      var index = selectedTrack.Straights.IndexOf(straight);
-
-      var editDialog = new DlgStraights(false, selectedTrack.Straights, straight, selectedTrack.TrackLength);
-      editDialog.ShowDialog();
-
-      var straightEdited = editDialog.Straight;
-      if (straightEdited != null && editDialog.Save)
-      {
-        selectedTrack.Straights[index] = straightEdited;
-        gridStraightdata.ItemsSource = null;
-        gridStraightdata.ItemsSource = selectedTrack.Straights;
-        Tweaks();
-      }
-    }
-
-    private void BtnAddStraight_Click(object sender, RoutedEventArgs e)
-    {
-      var editDialog = new DlgStraights(true, selectedTrack.Straights, null, selectedTrack.TrackLength);
-      editDialog.ShowDialog();
-      var straight = editDialog.Straight;
-
-      if (straight != null && this.selectedTrack != null && editDialog.Save)
-      {
-        this.selectedTrack.Straights.Add(straight);
-        gridStraightdata.ItemsSource = null;
-        gridStraightdata.ItemsSource = selectedTrack.Straights;
-        Tweaks();
-      }
-    }
-
-    private void BtnDeleteTrack_Click(object sender, RoutedEventArgs e)
-    {
-      try
-      {
-        if (!(gridTracks.SelectedItem is TrackData trackdata))
-          return;
-
-        this.trackdata.Remove(trackdata);
-        toDeleteTracks.Add(trackdata.TrackName);
-
-        gridTracks.ItemsSource = null;
-        gridTracks.ItemsSource = this.trackdata;
-
-        if (this.trackdata == null)
-        {
-          gridStraightdata.ItemsSource = null;
-          return;
-        }
-
-        gridTracks.SelectedIndex = 0;
-        Tweaks();
-      }
-      catch (Exception ex)
-      {
-        SimHub.Logging.Current.Error($"[Settings] Fehler beim Löschen der Strecke: {ex.Message}");
-      }
-    }
-
-    private void BtnAddTrack_Click(object sender, RoutedEventArgs e)
-    {
-
-    }
-
-    private void btnEditTrack_Click(object sender, RoutedEventArgs e)
-    {
-
     }
 
     // =========================================================================
@@ -1035,32 +1154,9 @@ namespace SoCManager
           string dateiName = $"{geladeneStrecke.TrackName}.json";
           dataLoader.SaveData(SoCManagerPlugin.speicherPfad, dateiName, geladeneStrecke);
 
-          // 4. IN-MEMORY LISTE & DATAGRID AKTUALISIEREN
-          if (trackdata == null)
-          {
-            trackdata = new List<TrackData>();
-          }
-
-          // Falls die Strecke bereits in der Liste war (Re-Import), alte entfernen
-          var existierendeStrecke = trackdata.FirstOrDefault(t => t.TrackName.Equals(geladeneStrecke.TrackName, StringComparison.OrdinalIgnoreCase));
-          if (existierendeStrecke != null)
-          {
-            trackdata.Remove(existierendeStrecke);
-          }
-
-          // Neue Strecke hinzufügen
-          trackdata.Add(geladeneStrecke);
-
-          // UI-Refresh
-          gridTracks.ItemsSource = null;
-          gridTracks.ItemsSource = trackdata;
-          gridTracks.SelectedItem = geladeneStrecke;
-
-          // Optional: Lösch-Vormerkungen bereinigen, falls die Datei zuvor gelöscht werden sollte
-          if (toDeleteTracks != null && toDeleteTracks.Contains(geladeneStrecke.TrackName))
-          {
-            toDeleteTracks.Remove(geladeneStrecke.TrackName);
-          }
+          // 4. Deploy-Zonen-Dropdown aus den Basisdaten neu laden und die importierte Strecke auswählen.
+          deploymentStrategies.Remove(geladeneStrecke.TrackName);
+          ReloadTrackDataForStrategy(geladeneStrecke.TrackName);
 
           // Toast-Erfolgsmeldung
           ShowToast($"Strecke '{geladeneStrecke.TrackName}' erfolgreich importiert!", true);

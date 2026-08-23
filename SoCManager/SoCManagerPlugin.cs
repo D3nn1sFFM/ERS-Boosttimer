@@ -70,10 +70,6 @@ namespace SoCManager
     private bool learning = false;
     public static bool blockLoad;
 
-    // ---- NEU: Einstellbarer Maximal-Faktor für volle Batterie ----
-    // Hier kannst du den Wert ganz bequem im Code anpassen (z.B. 1.25, 1.35, etc.)
-    private double maxChargeFaktorVolleBatterie = 1;
-
     private Queue<double> rekuperationsHistorie = new Queue<double>();
 
     // Das errechnete Budget für die aktuelle Runde (in Prozent)
@@ -120,9 +116,8 @@ namespace SoCManager
     bool pitExit;
     private double fixesGeradenBudget;
 
-    // Feldebenen-Variablen
+    // Feldebenen-Variable für die PWM-Phase
     private DateTime letzterPwmWechsel = DateTime.Now;
-    private bool pwmMotorZustand = false;
 
     // =========================================================================
     // TELEMETRIEDATEN ABFRAGEN
@@ -944,22 +939,21 @@ namespace SoCManager
       // =========================================================================
       // TASTEN-TRIGGERSYNCHRONISATION
       // =========================================================================
-      if (sollBoostenAnSein)
+      // Up/Down sind im Fahrzeug diskrete EIN/AUS-Befehle. Deshalb nur bei
+      // einem echten Zustandswechsel drücken. Die notwendigen Wechsel für PWM
+      // bleiben erhalten, unnötige Wiederholungen innerhalb einer AN-Phase entfallen.
+      if (sollBoostenAnSein && !letzterBefehlWarBoost)
       {
         TriggerMappingWechsel(Settings.IncrementButton, true);
         letzterBefehlWarBoost = true;
-        actualDeploymentCommand = true;
       }
       else if (!sollBoostenAnSein && letzterBefehlWarBoost)
       {
         TriggerMappingWechsel(Settings.DecrementButton, false);
         letzterBefehlWarBoost = false;
-        actualDeploymentCommand = false;
       }
-      else
-      {
-        actualDeploymentCommand = letzterBefehlWarBoost;
-      }
+
+      actualDeploymentCommand = letzterBefehlWarBoost;
     }
 
     /// <summary>
