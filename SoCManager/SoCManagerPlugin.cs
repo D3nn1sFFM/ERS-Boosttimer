@@ -941,8 +941,10 @@ namespace SoCManager
         return;
       }
 
-      // Saubere Zustandsmaschine: Nur bei einem echten Zustandswechsel senden.
-      if (sollBoostenAnSein && !letzterBefehlWarBoost)
+      // =========================================================================
+      // TASTEN-TRIGGERSYNCHRONISATION
+      // =========================================================================
+      if (sollBoostenAnSein)
       {
         TriggerMappingWechsel(Settings.IncrementButton, true);
         letzterBefehlWarBoost = true;
