@@ -141,6 +141,40 @@ namespace SoCManager
     private bool actualDeploymentCommand = false;
     private double lastAppliedStraightWeight = -1.0;
 
+    // =========================================================================
+    // V2.2 TRACK-DEPLOYMENT-STRATEGIE
+    // Die automatisch gelernte Track-JSON bleibt unveraendert. Fahrer-Offsets,
+    // Prioritaet und Zonenlimit liegen separat unter SoCManager/strategy.
+    // =========================================================================
+    private TrackDeploymentStrategy activeDeploymentStrategy = null;
+    private string activeStrategyFileName = null;
+    private string activeStrategyPath = null;
+    private DateTime activeStrategyLastWriteUtc = DateTime.MinValue;
+    private DateTime lastStrategyFileCheckUtc = DateTime.MinValue;
+
+    private double activeZoneBaseStart = -1;
+    private double activeZoneBaseEnd = -1;
+    private double activeZoneDeployStart = -1;
+    private double activeZoneDeployEnd = -1;
+    private int activeZonePriorityPercent = 100;
+    private int activeZoneMaxDeploymentPercent = 100;
+
+    // Oeffentliche Live-Werte fuer die WPF-Statusanzeige.
+    public int LiveGear => currentGear;
+    public double LiveRequestedDeploymentPercent => requestedDeploymentPercent;
+    public bool LiveShiftGuardActive => shiftGuardActive;
+    public bool LiveDryRun => Settings != null && Settings.DryRun;
+    public bool LiveDeploymentCommand => actualDeploymentCommand;
+    public double LivePositionMeters => currentPosition;
+    public double LiveSocPercent => batPercent;
+    public double LiveThrottlePercent => pedalPosition;
+    public double LiveZoneBaseStart => activeZoneBaseStart;
+    public double LiveZoneBaseEnd => activeZoneBaseEnd;
+    public double LiveZoneDeployStart => activeZoneDeployStart;
+    public double LiveZoneDeployEnd => activeZoneDeployEnd;
+    public int LiveZonePriorityPercent => activeZonePriorityPercent;
+    public int LiveZoneMaxDeploymentPercent => activeZoneMaxDeploymentPercent;
+
     public void DataUpdate(PluginManager pluginManager, ref GameData data)
     {
       try
@@ -296,6 +330,13 @@ namespace SoCManager
       pluginManager.AttachDelegate("rF2 ERS ShiftGuard", typeof(SoCManagerPlugin), () => shiftGuardActive);
       pluginManager.AttachDelegate("rF2 ERS DryRun", typeof(SoCManagerPlugin), () => Settings != null && Settings.DryRun);
       pluginManager.AttachDelegate("rF2 ERS Deployment Command", typeof(SoCManagerPlugin), () => actualDeploymentCommand);
+      pluginManager.AttachDelegate("rF2 ERS Track Position", typeof(SoCManagerPlugin), () => Math.Round(currentPosition, 1));
+      pluginManager.AttachDelegate("rF2 ERS Zone Base Start", typeof(SoCManagerPlugin), () => Math.Round(activeZoneBaseStart, 1));
+      pluginManager.AttachDelegate("rF2 ERS Zone Base End", typeof(SoCManagerPlugin), () => Math.Round(activeZoneBaseEnd, 1));
+      pluginManager.AttachDelegate("rF2 ERS Zone Deploy Start", typeof(SoCManagerPlugin), () => Math.Round(activeZoneDeployStart, 1));
+      pluginManager.AttachDelegate("rF2 ERS Zone Deploy End", typeof(SoCManagerPlugin), () => Math.Round(activeZoneDeployEnd, 1));
+      pluginManager.AttachDelegate("rF2 ERS Zone Priority", typeof(SoCManagerPlugin), () => activeZonePriorityPercent);
+      pluginManager.AttachDelegate("rF2 ERS Zone Max Deployment", typeof(SoCManagerPlugin), () => activeZoneMaxDeploymentPercent);
 
       // In deiner Init() Methode einfügen:
       this.AttachDelegate("ErwarteteRundenRekuperation", () => Math.Round(erwarteteRundenRekuperation, 2));
@@ -406,6 +447,10 @@ namespace SoCManager
         speicherPfad = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "data");
         sichererDateiname = string.Join("_", trackName.Split(Path.GetInvalidFileNameChars())) + ".json";
 
+        activeStrategyPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "strategy");
+        activeStrategyFileName = BuildStrategyFileName(trackName);
+        LoadActiveDeploymentStrategy();
+
         var loadedTrackData = dataLoader.LoadData<TrackData>(speicherPfad, sichererDateiname);
 
         if (loadedTrackData != null && loadedTrackData.Straights != null && loadedTrackData.Straights.Count != 0)
@@ -437,10 +482,8 @@ namespace SoCManager
         if (rekuperationsHistorie.Count > 0)
           aktuellesRundenBudget = rekuperationsHistorie.Average();
 
-        // Radikale Vereinfachung: Alle Geraden fließen gewichtet ein
-        gesamtGewichtErlaubterGeraden = 0;
-        foreach (var g in sortierteGeraden.Where(x => !x.Ignore))
-          gesamtGewichtErlaubterGeraden += Math.Pow(g.Length, straightweight);
+        // V2.2: Laengengewicht * Fahrer-Prioritaet, ohne die Track-JSON zu veraendern.
+        gesamtGewichtErlaubterGeraden = CalculateTotalStraightWeight();
 
         initialized = true;
       }
@@ -517,9 +560,7 @@ namespace SoCManager
           lernPhase = false;
         }
 
-        gesamtGewichtErlaubterGeraden = 0;
-        foreach (var g in sortierteGeraden.Where(x => !x.Ignore))
-          gesamtGewichtErlaubterGeraden += Math.Pow(g.Length, straightweight);
+        gesamtGewichtErlaubterGeraden = CalculateTotalStraightWeight();
 
         geladenRunde = 0;
         entladenRunde = 0;
@@ -596,17 +637,28 @@ namespace SoCManager
     private void EnergyManagement()
     {
       bool darfBoosten = false;
+      StraightDeploymentStrategy activeZoneStrategy = null;
 
-      // V2.1: Geradengewichtung ist nicht mehr fest im Code verdrahtet.
+      // Strategy-Datei wird maximal einmal pro Sekunde auf Aenderungen geprueft.
+      // Dadurch greifen im SimHub-UI gespeicherte Offsets ohne Neustart.
+      ReloadActiveDeploymentStrategyIfChanged();
+
+      // Live-Zonenstatus standardmaessig leeren; wird unten bei Treffer gesetzt.
+      activeZoneBaseStart = -1;
+      activeZoneBaseEnd = -1;
+      activeZoneDeployStart = -1;
+      activeZoneDeployEnd = -1;
+      activeZonePriorityPercent = 100;
+      activeZoneMaxDeploymentPercent = 100;
+
+      // V2.2: Geradengewichtung ist nicht mehr fest im Code verdrahtet.
       // Bei Änderungen im Settings-Fenster wird die Summe einmal neu aufgebaut.
       double configuredStraightWeight = Settings != null ? Settings.StraightWeight : 2.2;
       configuredStraightWeight = Math.Max(0.1, Math.Min(5.0, configuredStraightWeight));
       if (Math.Abs(configuredStraightWeight - lastAppliedStraightWeight) > 0.0001)
       {
         straightweight = configuredStraightWeight;
-        gesamtGewichtErlaubterGeraden = sortierteGeraden
-          .Where(x => !x.Ignore)
-          .Sum(x => Math.Pow(x.Length, straightweight));
+        gesamtGewichtErlaubterGeraden = CalculateTotalStraightWeight();
         lastAppliedStraightWeight = configuredStraightWeight;
       }
 
@@ -649,21 +701,32 @@ namespace SoCManager
       {
         foreach (var g in sortierteGeraden.Where(x => !x.Ignore))
         {
-          bool autoIstAufGerade = false;
+          var zoneStrategy = GetStrategyForStraight(g);
+          if (zoneStrategy != null && !zoneStrategy.Enabled)
+            continue;
 
-          if (g.StartMeter <= g.EndMeter)
-          {
-            if (currentPosition >= g.StartMeter && currentPosition <= g.EndMeter)
-              autoIstAufGerade = true;
-          }
-          else
-          {
-            if (currentPosition >= g.StartMeter || currentPosition <= g.EndMeter)
-              autoIstAufGerade = true;
-          }
+          double trackLengthForStrategy = trackData != null && trackData.TrackLength > 0
+            ? trackData.TrackLength
+            : 0;
+
+          double deployStart = DeploymentStrategyMath.NormalizeTrackMeter(
+            g.StartMeter + (zoneStrategy != null ? zoneStrategy.StartOffsetMeters : 0),
+            trackLengthForStrategy);
+          double deployEnd = DeploymentStrategyMath.NormalizeTrackMeter(
+            g.EndMeter + (zoneStrategy != null ? zoneStrategy.EndOffsetMeters : 0),
+            trackLengthForStrategy);
+
+          bool autoIstAufGerade = DeploymentStrategyMath.IsInsideZone(currentPosition, deployStart, deployEnd);
 
           if (autoIstAufGerade)
           {
+            activeZoneStrategy = zoneStrategy;
+            activeZoneBaseStart = g.StartMeter;
+            activeZoneBaseEnd = g.EndMeter;
+            activeZoneDeployStart = deployStart;
+            activeZoneDeployEnd = deployEnd;
+            activeZonePriorityPercent = zoneStrategy != null ? ClampInt(zoneStrategy.PriorityPercent, 0, 300) : 100;
+            activeZoneMaxDeploymentPercent = zoneStrategy != null ? ClampInt(zoneStrategy.MaxDeploymentPercent, 0, 100) : 100;
             // WECHSEL AUF EINE NEUE GERADE (Triggert exakt einmal beim Befahren)
             if (letzteGeradenID != g.StartMeter)
             {
@@ -714,7 +777,8 @@ namespace SoCManager
               if (gesamtGewichtErlaubterGeraden > 0)
               {
                 // 1. Reinen Anteils-Faktor berechnen
-                double individuellesGewicht = Math.Pow(g.Length, straightweight);
+                double priorityFactor = GetPriorityFactor(zoneStrategy);
+                double individuellesGewicht = Math.Pow(g.Length, straightweight) * priorityFactor;
                 double laengenAnteil = individuellesGewicht / gesamtGewichtErlaubterGeraden;
 
                 // 2. Roh-Budget aus dem dynamischen Rundenbudget ziehen (Hotlap vs Stint)
@@ -846,7 +910,14 @@ namespace SoCManager
       }
 
       double gearLimit = GetGearDeploymentFactor(currentGear);
-      double finalDutyCycle = basisDutyCycle * gearLimit;
+      double zoneLimit = activeZoneStrategy != null
+        ? ClampInt(activeZoneStrategy.MaxDeploymentPercent, 0, 100) / 100.0
+        : 1.0;
+
+      // V2.2: Gang und Zone sind echte LIMITS.
+      // Beispiel: Torque-Fill will 30 %, Ganglimit ist 45 % -> 30 % bleiben erhalten.
+      // Will der Manager 80 %, begrenzt Gang 3 auf 45 %.
+      double finalDutyCycle = Math.Min(basisDutyCycle, Math.Min(gearLimit, zoneLimit));
 
       if (shiftGuardActive)
         finalDutyCycle = 0.0;
@@ -962,6 +1033,95 @@ namespace SoCManager
 
       percent = Math.Max(0, Math.Min(100, percent));
       return percent / 100.0;
+    }
+
+    private string BuildStrategyFileName(string name)
+    {
+      string safe = string.Join("_", (name ?? "UnknownTrack").Split(Path.GetInvalidFileNameChars()));
+      return safe + ".strategy.json";
+    }
+
+    private void LoadActiveDeploymentStrategy()
+    {
+      try
+      {
+        if (string.IsNullOrWhiteSpace(activeStrategyPath) || string.IsNullOrWhiteSpace(activeStrategyFileName))
+        {
+          activeDeploymentStrategy = null;
+          return;
+        }
+
+        var loaded = dataLoader.LoadData<TrackDeploymentStrategy>(activeStrategyPath, activeStrategyFileName);
+        activeDeploymentStrategy = loaded;
+
+        string fullPath = Path.Combine(activeStrategyPath, activeStrategyFileName);
+        activeStrategyLastWriteUtc = File.Exists(fullPath) ? File.GetLastWriteTimeUtc(fullPath) : DateTime.MinValue;
+        lastAppliedStraightWeight = -1.0;
+      }
+      catch (Exception ex)
+      {
+        activeDeploymentStrategy = null;
+        SimHub.Logging.Current.Warn($"[V2.2 Strategy] Strategie konnte nicht geladen werden: {ex.Message}");
+      }
+    }
+
+    private void ReloadActiveDeploymentStrategyIfChanged()
+    {
+      if ((DateTime.UtcNow - lastStrategyFileCheckUtc).TotalMilliseconds < 1000)
+        return;
+
+      lastStrategyFileCheckUtc = DateTime.UtcNow;
+
+      try
+      {
+        if (string.IsNullOrWhiteSpace(activeStrategyPath) || string.IsNullOrWhiteSpace(activeStrategyFileName))
+          return;
+
+        string fullPath = Path.Combine(activeStrategyPath, activeStrategyFileName);
+        DateTime currentWrite = File.Exists(fullPath) ? File.GetLastWriteTimeUtc(fullPath) : DateTime.MinValue;
+        if (currentWrite != activeStrategyLastWriteUtc)
+          LoadActiveDeploymentStrategy();
+      }
+      catch { }
+    }
+
+    private StraightDeploymentStrategy GetStrategyForStraight(Straight straight)
+    {
+      if (activeDeploymentStrategy == null || activeDeploymentStrategy.Zones == null || straight == null)
+        return null;
+
+      return activeDeploymentStrategy.Zones.FirstOrDefault(x =>
+        Math.Abs(x.BaseStartMeter - straight.StartMeter) < 0.5 &&
+        Math.Abs(x.BaseEndMeter - straight.EndMeter) < 0.5);
+    }
+
+    private double GetPriorityFactor(StraightDeploymentStrategy strategy)
+    {
+      if (strategy == null) return 1.0;
+      if (!strategy.Enabled) return 0.0;
+      return ClampInt(strategy.PriorityPercent, 0, 300) / 100.0;
+    }
+
+    private double CalculateTotalStraightWeight()
+    {
+      if (sortierteGeraden == null)
+        return 0;
+
+      double total = 0;
+      foreach (var straight in sortierteGeraden.Where(x => !x.Ignore))
+      {
+        var strategy = GetStrategyForStraight(straight);
+        if (strategy != null && !strategy.Enabled)
+          continue;
+
+        total += Math.Pow(straight.Length, straightweight) * GetPriorityFactor(strategy);
+      }
+      return total;
+    }
+
+    private int ClampInt(int value, int min, int max)
+    {
+      return Math.Max(min, Math.Min(max, value));
     }
 
     private void IncrementSoCMode(PluginManager pluginManager, string para)

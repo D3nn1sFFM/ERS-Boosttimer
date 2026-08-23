@@ -15,6 +15,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using static System.Net.Mime.MediaTypeNames;
 
 namespace SoCManager
@@ -51,6 +52,14 @@ namespace SoCManager
 
     private List<string> toDeleteTracks;
     private readonly DataLoader dataLoader = new DataLoader();
+
+    // V2.2: separate Deployment-Strategien (Track-JSON bleibt unveraendert)
+    private string deploymentStrategyPath;
+    private readonly Dictionary<string, TrackDeploymentStrategy> deploymentStrategies = new Dictionary<string, TrackDeploymentStrategy>(StringComparer.OrdinalIgnoreCase);
+    private List<StraightDeploymentStrategyRow> strategyRows = new List<StraightDeploymentStrategyRow>();
+    private StraightDeploymentStrategyRow selectedStrategyRow;
+    private bool loadingZoneEditor = false;
+    private DispatcherTimer liveStatusTimer;
     public SettingsSoCManager()
     {
       InitializeComponent();
@@ -76,6 +85,22 @@ namespace SoCManager
 
       LoadSettings();
       BtnApply.Content = "Applied";
+
+      liveStatusTimer = new DispatcherTimer();
+      liveStatusTimer.Interval = TimeSpan.FromMilliseconds(250);
+      liveStatusTimer.Tick += LiveStatusTimer_Tick;
+      liveStatusTimer.Start();
+      UpdateLiveStatus();
+    }
+
+    private void Main_Unloaded(object sender, RoutedEventArgs e)
+    {
+      if (liveStatusTimer != null)
+      {
+        liveStatusTimer.Stop();
+        liveStatusTimer.Tick -= LiveStatusTimer_Tick;
+        liveStatusTimer = null;
+      }
     }
 
     private void LoadSettings()
@@ -148,6 +173,14 @@ namespace SoCManager
         gridTracks.SelectedIndex = 0;
 
       toDeleteTracks = new List<string>();
+
+      deploymentStrategyPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "strategy");
+      cbStrategyTrack.ItemsSource = trackdata;
+      cbStrategyTrack.DisplayMemberPath = "TrackName";
+      if (trackdata != null && trackdata.Count > 0)
+        cbStrategyTrack.SelectedIndex = 0;
+      else
+        gridStrategyZones.ItemsSource = null;
 
     }
 
@@ -453,6 +486,10 @@ namespace SoCManager
           SimHub.Logging.Current.Error($"[Settings] Fehler beim Laden der Datei {track.TrackName}: {ex.Message}");
         }
       }
+
+      // V2.2: Fahrerstrategie getrennt von den automatisch gelernten Trackdaten speichern.
+      CommitZoneEditorToSelection();
+      SaveAllDeploymentStrategies();
     }
 
     private void BtnRevert_Click(object sender, RoutedEventArgs e)
@@ -511,6 +548,298 @@ namespace SoCManager
       if (!double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
         return fallback;
       return Math.Max(min, Math.Min(max, value));
+    }
+
+    private void LiveStatusTimer_Tick(object sender, EventArgs e)
+    {
+      UpdateLiveStatus();
+    }
+
+    private void UpdateLiveStatus()
+    {
+      if (Plugin == null || tbLiveGear == null)
+        return;
+
+      tbLiveGear.Text = $"Gang: {Plugin.LiveGear}";
+      tbLiveThrottle.Text = $"Gas: {Plugin.LiveThrottlePercent:F0} %";
+      tbLiveSoc.Text = $"SOC: {Plugin.LiveSocPercent:F1} %";
+      tbLivePosition.Text = $"Position: {Plugin.LivePositionMeters:F0} m";
+      tbLiveRequested.Text = $"Manager will: {Plugin.LiveRequestedDeploymentPercent:F0} % PWM";
+      tbLiveShiftGuard.Text = $"ShiftGuard: {(Plugin.LiveShiftGuardActive ? "AKTIV" : "aus")}";
+      tbLiveCommand.Text = $"E-Motor Command: {(Plugin.LiveDeploymentCommand ? "AN" : "AUS")}";
+      tbLiveDryRun.Text = $"Dry Run: {(Plugin.LiveDryRun ? "AN – keine Tasten" : "AUS – echte Steuerung")}";
+
+      if (Plugin.LiveZoneBaseStart >= 0)
+      {
+        tbLiveZone.Text = $"Zone Basis {Plugin.LiveZoneBaseStart:F0} → {Plugin.LiveZoneBaseEnd:F0} m | " +
+                          $"Deploy {Plugin.LiveZoneDeployStart:F0} → {Plugin.LiveZoneDeployEnd:F0} m | " +
+                          $"Priorität {Plugin.LiveZonePriorityPercent} % | Max PWM {Plugin.LiveZoneMaxDeploymentPercent} %";
+      }
+      else
+      {
+        tbLiveZone.Text = "Zone: aktuell keine Deployment-Zone";
+      }
+    }
+
+    private string BuildStrategyFileName(string trackName)
+    {
+      string safe = string.Join("_", (trackName ?? "UnknownTrack").Split(Path.GetInvalidFileNameChars()));
+      return safe + ".strategy.json";
+    }
+
+    private TrackDeploymentStrategy GetOrLoadDeploymentStrategy(TrackData track)
+    {
+      if (track == null)
+        return null;
+
+      TrackDeploymentStrategy strategy;
+      if (deploymentStrategies.TryGetValue(track.TrackName, out strategy))
+        return strategy;
+
+      if (string.IsNullOrWhiteSpace(deploymentStrategyPath))
+        deploymentStrategyPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "strategy");
+
+      strategy = dataLoader.LoadData<TrackDeploymentStrategy>(deploymentStrategyPath, BuildStrategyFileName(track.TrackName));
+      if (strategy == null)
+      {
+        strategy = new TrackDeploymentStrategy
+        {
+          TrackName = track.TrackName,
+          TrackLength = track.TrackLength,
+          Zones = new List<StraightDeploymentStrategy>()
+        };
+      }
+
+      strategy.TrackName = track.TrackName;
+      strategy.TrackLength = track.TrackLength;
+      if (strategy.Zones == null)
+        strategy.Zones = new List<StraightDeploymentStrategy>();
+
+      if (track.Straights != null)
+      {
+        foreach (var straight in track.Straights)
+          strategy.GetOrCreateZone(straight);
+      }
+
+      deploymentStrategies[track.TrackName] = strategy;
+      return strategy;
+    }
+
+    private void SaveAllDeploymentStrategies()
+    {
+      if (string.IsNullOrWhiteSpace(deploymentStrategyPath))
+        deploymentStrategyPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoCManager", "strategy");
+
+      foreach (var pair in deploymentStrategies)
+      {
+        try
+        {
+          dataLoader.SaveData(deploymentStrategyPath, BuildStrategyFileName(pair.Key), pair.Value);
+        }
+        catch (Exception ex)
+        {
+          SimHub.Logging.Current.Error($"[V2.2 Strategy] Fehler beim Speichern von {pair.Key}: {ex.Message}");
+        }
+      }
+    }
+
+    private void CbStrategyTrack_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+      CommitZoneEditorToSelection();
+
+      var track = cbStrategyTrack.SelectedItem as TrackData;
+      if (track == null || track.Straights == null)
+      {
+        strategyRows = new List<StraightDeploymentStrategyRow>();
+        gridStrategyZones.ItemsSource = null;
+        ClearZoneEditor();
+        return;
+      }
+
+      var strategy = GetOrLoadDeploymentStrategy(track);
+      strategyRows = track.Straights.Select(straight => new StraightDeploymentStrategyRow
+      {
+        BaseStraight = straight,
+        Strategy = strategy.GetOrCreateZone(straight),
+        TrackLength = track.TrackLength
+      }).ToList();
+
+      gridStrategyZones.ItemsSource = strategyRows;
+      if (strategyRows.Count > 0)
+        gridStrategyZones.SelectedIndex = 0;
+      else
+        ClearZoneEditor();
+    }
+
+    private void GridStrategyZones_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+      if (loadingZoneEditor)
+        return;
+
+      CommitZoneEditorToSelection();
+      selectedStrategyRow = gridStrategyZones.SelectedItem as StraightDeploymentStrategyRow;
+      LoadZoneEditorFromSelection();
+    }
+
+    private void LoadZoneEditorFromSelection()
+    {
+      loadingZoneEditor = true;
+      try
+      {
+        if (selectedStrategyRow == null || selectedStrategyRow.Strategy == null)
+        {
+          ClearZoneEditor();
+          return;
+        }
+
+        var row = selectedStrategyRow;
+        var strategy = row.Strategy;
+        tbZoneBase.Text = $"Erkannte Gerade: {row.BaseStartMeter:F0} → {row.BaseEndMeter:F0} m (Länge {row.Length:F0} m)";
+        teZoneStartOffset.Text = strategy.StartOffsetMeters.ToString("0.##", CultureInfo.CurrentCulture);
+        teZoneEndOffset.Text = strategy.EndOffsetMeters.ToString("0.##", CultureInfo.CurrentCulture);
+        teZonePriority.Text = strategy.PriorityPercent.ToString(CultureInfo.CurrentCulture);
+        teZoneMaxDeployment.Text = strategy.MaxDeploymentPercent.ToString(CultureInfo.CurrentCulture);
+        ceZoneEnabled.IsChecked = strategy.Enabled;
+        UpdateZoneEffectiveText();
+      }
+      finally
+      {
+        loadingZoneEditor = false;
+      }
+    }
+
+    private void ClearZoneEditor()
+    {
+      loadingZoneEditor = true;
+      try
+      {
+        selectedStrategyRow = null;
+        if (tbZoneBase != null) tbZoneBase.Text = "Keine Zone ausgewählt";
+        if (tbZoneEffective != null) tbZoneEffective.Text = "Deployment: -";
+        if (teZoneStartOffset != null) teZoneStartOffset.Text = "0";
+        if (teZoneEndOffset != null) teZoneEndOffset.Text = "0";
+        if (teZonePriority != null) teZonePriority.Text = "100";
+        if (teZoneMaxDeployment != null) teZoneMaxDeployment.Text = "100";
+        if (ceZoneEnabled != null) ceZoneEnabled.IsChecked = false;
+      }
+      finally
+      {
+        loadingZoneEditor = false;
+      }
+    }
+
+    private void CommitZoneEditorToSelection()
+    {
+      if (loadingZoneEditor || selectedStrategyRow == null || selectedStrategyRow.Strategy == null)
+        return;
+
+      var strategy = selectedStrategyRow.Strategy;
+      strategy.StartOffsetMeters = ParseBoundedDouble(teZoneStartOffset.Text, -2000, 2000, strategy.StartOffsetMeters);
+      strategy.EndOffsetMeters = ParseBoundedDouble(teZoneEndOffset.Text, -2000, 2000, strategy.EndOffsetMeters);
+      strategy.PriorityPercent = ParseBoundedInt(teZonePriority.Text, 0, 300, strategy.PriorityPercent);
+      strategy.MaxDeploymentPercent = ParseBoundedInt(teZoneMaxDeployment.Text, 0, 100, strategy.MaxDeploymentPercent);
+      strategy.Enabled = ceZoneEnabled.IsChecked ?? true;
+
+      UpdateZoneEffectiveText();
+      RefreshStrategyGrid();
+    }
+
+    private void UpdateZoneEffectiveText()
+    {
+      if (selectedStrategyRow == null || selectedStrategyRow.Strategy == null)
+        return;
+
+      var row = selectedStrategyRow;
+      double effectiveStart = DeploymentStrategyMath.NormalizeTrackMeter(row.BaseStartMeter + row.Strategy.StartOffsetMeters, row.TrackLength);
+      double effectiveEnd = DeploymentStrategyMath.NormalizeTrackMeter(row.BaseEndMeter + row.Strategy.EndOffsetMeters, row.TrackLength);
+      tbZoneEffective.Text = $"Deployment: {effectiveStart:F0} → {effectiveEnd:F0} m | Start {FormatSigned(row.Strategy.StartOffsetMeters)} m | Ende {FormatSigned(row.Strategy.EndOffsetMeters)} m";
+    }
+
+    private string FormatSigned(double value)
+    {
+      return value >= 0 ? "+" + value.ToString("0.##", CultureInfo.CurrentCulture) : value.ToString("0.##", CultureInfo.CurrentCulture);
+    }
+
+    private void RefreshStrategyGrid()
+    {
+      if (gridStrategyZones == null)
+        return;
+
+      bool oldLoadingState = loadingZoneEditor;
+      loadingZoneEditor = true;
+      try
+      {
+        var selected = selectedStrategyRow;
+        gridStrategyZones.Items.Refresh();
+        if (selected != null)
+          gridStrategyZones.SelectedItem = selected;
+      }
+      finally
+      {
+        loadingZoneEditor = oldLoadingState;
+      }
+    }
+
+    private void ZoneEditorChanged_TextChanged(object sender, TextChangedEventArgs e)
+    {
+      if (loadingZoneEditor)
+        return;
+      CommitZoneEditorToSelection();
+      Tweaks();
+    }
+
+    private void ZoneEditorChanged_Click(object sender, RoutedEventArgs e)
+    {
+      if (loadingZoneEditor)
+        return;
+      CommitZoneEditorToSelection();
+      Tweaks();
+    }
+
+    private void ZoneOffsetButton_Click(object sender, RoutedEventArgs e)
+    {
+      if (selectedStrategyRow == null || selectedStrategyRow.Strategy == null)
+        return;
+
+      var button = sender as Button;
+      string tag = button != null ? button.Tag as string : null;
+      if (string.IsNullOrWhiteSpace(tag))
+        return;
+
+      string[] parts = tag.Split(':');
+      if (parts.Length != 2)
+        return;
+
+      double delta;
+      if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out delta))
+        return;
+
+      CommitZoneEditorToSelection();
+      if (parts[0] == "Start")
+        selectedStrategyRow.Strategy.StartOffsetMeters = Math.Max(-2000, Math.Min(2000, selectedStrategyRow.Strategy.StartOffsetMeters + delta));
+      else if (parts[0] == "End")
+        selectedStrategyRow.Strategy.EndOffsetMeters = Math.Max(-2000, Math.Min(2000, selectedStrategyRow.Strategy.EndOffsetMeters + delta));
+
+      LoadZoneEditorFromSelection();
+      RefreshStrategyGrid();
+      Tweaks();
+    }
+
+    private void BtnResetZoneStrategy_Click(object sender, RoutedEventArgs e)
+    {
+      if (selectedStrategyRow == null || selectedStrategyRow.Strategy == null)
+        return;
+
+      var strategy = selectedStrategyRow.Strategy;
+      strategy.StartOffsetMeters = 0;
+      strategy.EndOffsetMeters = 0;
+      strategy.PriorityPercent = 100;
+      strategy.MaxDeploymentPercent = 100;
+      strategy.Enabled = true;
+
+      LoadZoneEditorFromSelection();
+      RefreshStrategyGrid();
+      Tweaks();
     }
 
     private void GridTracks_SelectionChanged(object sender, SelectionChangedEventArgs e)

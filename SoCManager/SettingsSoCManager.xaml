@@ -7,6 +7,7 @@
              mc:Ignorable="d" 
              d:DesignHeight="450" d:DesignWidth="800" 
              Loaded="Main_Loaded"
+             Unloaded="Main_Unloaded"
              AllowDrop="True"
              DragEnter="FullWindow_DragEnter"
              DragOver="FullWindow_DragOver"
@@ -150,10 +151,11 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
                         <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Foreground="White" FontSize="20" FontWeight="Bold" Margin="0,0,0,12"
-                                   Text="Deployment V2.1 – Ganglimit, ShiftGuard und Testmodus"/>
+                                   Text="Deployment V2.2 – PWM-Limits, ShiftGuard und Live-Status"/>
 
                         <Label Grid.Row="1" Content="Dry Run (keine Tasten senden)" Foreground="White" FontSize="16"/>
                         <CheckBox x:Name="ceDryRun" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Click="V2SettingChanged_Click"/>
@@ -190,6 +192,115 @@
                         <Label Grid.Row="13" Content="Geraden-Gewichtung" Foreground="White"/>
                         <TextBox x:Name="teStraightWeight" Grid.Row="13" Grid.Column="1" Width="80" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="V2SettingChanged_TextChanged"/>
                         <TextBlock Grid.Row="13" Grid.Column="2" Foreground="#BBBBBB" VerticalAlignment="Center" Text="Bisheriger Wert: 2,2. Kleiner = gleichmäßiger, größer = lange Geraden wichtiger." TextWrapping="Wrap"/>
+
+                        <Border Grid.Row="14" Grid.ColumnSpan="3" Margin="0,18,0,0" Padding="12" BorderBrush="#555555" BorderThickness="1" CornerRadius="6">
+                            <StackPanel>
+                                <TextBlock Text="LIVE STATUS / DRY RUN" Foreground="White" FontWeight="Bold" FontSize="16" Margin="0,0,0,8"/>
+                                <WrapPanel>
+                                    <TextBlock x:Name="tbLiveGear" Foreground="White" Margin="0,0,24,4" Text="Gang: -"/>
+                                    <TextBlock x:Name="tbLiveThrottle" Foreground="White" Margin="0,0,24,4" Text="Gas: -"/>
+                                    <TextBlock x:Name="tbLiveSoc" Foreground="White" Margin="0,0,24,4" Text="SOC: -"/>
+                                    <TextBlock x:Name="tbLivePosition" Foreground="White" Margin="0,0,24,4" Text="Position: -"/>
+                                </WrapPanel>
+                                <WrapPanel>
+                                    <TextBlock x:Name="tbLiveRequested" Foreground="#7FDBFF" FontWeight="Bold" Margin="0,0,24,4" Text="Manager will: -"/>
+                                    <TextBlock x:Name="tbLiveShiftGuard" Foreground="White" Margin="0,0,24,4" Text="ShiftGuard: -"/>
+                                    <TextBlock x:Name="tbLiveCommand" Foreground="White" Margin="0,0,24,4" Text="E-Motor Command: -"/>
+                                    <TextBlock x:Name="tbLiveDryRun" Foreground="White" Margin="0,0,24,4" Text="Dry Run: -"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="tbLiveZone" Foreground="#BBBBBB" TextWrapping="Wrap" Text="Zone: -"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem x:Name="tpDeployZones" Header="Deploy Zonen">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <Grid Background="Transparent" Margin="10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Foreground="White" FontSize="20" FontWeight="Bold" Margin="0,0,0,12"
+                                   Text="Deploy-Zonen – automatisch erkannte Gerade + deine Strategie"/>
+
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+                            <Label Content="Strecke" Foreground="White" FontSize="15" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="cbStrategyTrack" Width="280" Margin="10,0,0,0" SelectionChanged="CbStrategyTrack_SelectionChanged"/>
+                            <TextBlock Foreground="#BBBBBB" Margin="15,4,0,0" Text="Die originale Track-JSON wird nicht verändert."/>
+                        </StackPanel>
+
+                        <DataGrid x:Name="gridStrategyZones" Grid.Row="2" Height="260" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
+                                  SelectionChanged="GridStrategyZones_SelectionChanged" Margin="0,0,0,12">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Basis Start" Binding="{Binding BaseStartMeter}" Width="*"/>
+                                <DataGridTextColumn Header="Basis Ende" Binding="{Binding BaseEndMeter}" Width="*"/>
+                                <DataGridTextColumn Header="Start Offset" Binding="{Binding StartOffsetMeters}" Width="*"/>
+                                <DataGridTextColumn Header="End Offset" Binding="{Binding EndOffsetMeters}" Width="*"/>
+                                <DataGridTextColumn Header="Deploy Start" Binding="{Binding EffectiveStartMeter}" Width="*"/>
+                                <DataGridTextColumn Header="Deploy Ende" Binding="{Binding EffectiveEndMeter}" Width="*"/>
+                                <DataGridTextColumn Header="Priorität %" Binding="{Binding PriorityPercent}" Width="*"/>
+                                <DataGridTextColumn Header="Max PWM %" Binding="{Binding MaxDeploymentPercent}" Width="*"/>
+                                <DataGridCheckBoxColumn Header="Aktiv" Binding="{Binding Enabled}" Width="70"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+
+                        <Border Grid.Row="3" Padding="12" BorderBrush="#555555" BorderThickness="1" CornerRadius="6">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="180"/>
+                                    <ColumnDefinition Width="120"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <TextBlock x:Name="tbZoneBase" Grid.Row="0" Grid.ColumnSpan="3" Foreground="White" FontWeight="Bold" Text="Keine Zone ausgewählt" Margin="0,0,0,8"/>
+                                <TextBlock x:Name="tbZoneEffective" Grid.Row="1" Grid.ColumnSpan="3" Foreground="#7FDBFF" Text="Deployment: -" Margin="0,0,0,10"/>
+
+                                <Label Grid.Row="2" Content="Start Offset (m)" Foreground="White"/>
+                                <TextBox x:Name="teZoneStartOffset" Grid.Row="2" Grid.Column="1" Width="90" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="ZoneEditorChanged_TextChanged"/>
+                                <StackPanel Grid.Row="2" Grid.Column="2" Orientation="Horizontal">
+                                    <Button Content="-100" Tag="Start:-100" Margin="4,0" Padding="8,3" Click="ZoneOffsetButton_Click"/>
+                                    <Button Content="-10" Tag="Start:-10" Margin="4,0" Padding="8,3" Click="ZoneOffsetButton_Click"/>
+                                    <Button Content="+10" Tag="Start:10" Margin="4,0" Padding="8,3" Click="ZoneOffsetButton_Click"/>
+                                    <Button Content="+100" Tag="Start:100" Margin="4,0" Padding="8,3" Click="ZoneOffsetButton_Click"/>
+                                    <TextBlock Foreground="#BBBBBB" VerticalAlignment="Center" Margin="10,0,0,0" Text="+ = später deployen"/>
+                                </StackPanel>
+
+                                <Label Grid.Row="3" Content="End Offset (m)" Foreground="White"/>
+                                <TextBox x:Name="teZoneEndOffset" Grid.Row="3" Grid.Column="1" Width="90" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="ZoneEditorChanged_TextChanged"/>
+                                <StackPanel Grid.Row="3" Grid.Column="2" Orientation="Horizontal">
+                                    <Button Content="-100" Tag="End:-100" Margin="4,0" Padding="8,3" Click="ZoneOffsetButton_Click"/>
+                                    <Button Content="-10" Tag="End:-10" Margin="4,0" Padding="8,3" Click="ZoneOffsetButton_Click"/>
+                                    <Button Content="+10" Tag="End:10" Margin="4,0" Padding="8,3" Click="ZoneOffsetButton_Click"/>
+                                    <Button Content="+100" Tag="End:100" Margin="4,0" Padding="8,3" Click="ZoneOffsetButton_Click"/>
+                                </StackPanel>
+
+                                <Label Grid.Row="4" Content="Priorität %" Foreground="White"/>
+                                <TextBox x:Name="teZonePriority" Grid.Row="4" Grid.Column="1" Width="90" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="ZoneEditorChanged_TextChanged"/>
+                                <TextBlock Grid.Row="4" Grid.Column="2" Foreground="#BBBBBB" VerticalAlignment="Center" Text="100 = normal, 150 = 50 % mehr Budgetgewicht, 50 = halbiert"/>
+
+                                <Label Grid.Row="5" Content="Max Deployment / PWM %" Foreground="White"/>
+                                <TextBox x:Name="teZoneMaxDeployment" Grid.Row="5" Grid.Column="1" Width="90" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="ZoneEditorChanged_TextChanged"/>
+                                <TextBlock Grid.Row="5" Grid.Column="2" Foreground="#BBBBBB" VerticalAlignment="Center" Text="Zusätzliches Zonenlimit; Ganglimit gilt weiterhin."/>
+
+                                <Label Grid.Row="6" Content="Zone verwenden" Foreground="White"/>
+                                <CheckBox x:Name="ceZoneEnabled" Grid.Row="6" Grid.Column="1" VerticalAlignment="Center" Click="ZoneEditorChanged_Click"/>
+                                <Button Grid.Row="6" Grid.Column="2" Content="Zone auf Standard zurücksetzen" Width="210" HorizontalAlignment="Left" Padding="8,3" Click="BtnResetZoneStrategy_Click"/>
+                            </Grid>
+                        </Border>
                     </Grid>
                 </ScrollViewer>
             </TabItem>
