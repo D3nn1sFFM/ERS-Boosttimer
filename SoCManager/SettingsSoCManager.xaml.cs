@@ -100,6 +100,21 @@ namespace SoCManager
       teThrottlePwm.Visibility = cePwmMode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
       lcThrottleActivationPwm.Visibility = cePwmMode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
+      // V2.1 Deployment Settings
+      ceDryRun.IsChecked = Plugin.Settings.DryRun;
+      teGear1.Text = Plugin.Settings.Gear1Deployment.ToString();
+      teGear2.Text = Plugin.Settings.Gear2Deployment.ToString();
+      teGear3.Text = Plugin.Settings.Gear3Deployment.ToString();
+      teGear4.Text = Plugin.Settings.Gear4Deployment.ToString();
+      teGear5.Text = Plugin.Settings.Gear5Deployment.ToString();
+      teGear6.Text = Plugin.Settings.Gear6Deployment.ToString();
+      teGear7.Text = Plugin.Settings.Gear7Deployment.ToString();
+      teGear8.Text = Plugin.Settings.Gear8Deployment.ToString();
+      ceShiftGuard.IsChecked = Plugin.Settings.ShiftGuardEnabled;
+      teShiftGuardMs.Text = Plugin.Settings.ShiftGuardMs.ToString();
+      tePwmCycleMs.Text = Plugin.Settings.PwmCycleMs.ToString();
+      teStraightWeight.Text = Plugin.Settings.StraightWeight.ToString(CultureInfo.CurrentCulture);
+
       var targetModeValue = Plugin.Settings.DefaultMode != null
       ? Plugin.Settings.DefaultMode.Mode
       : 0; // Fallback auf 0, wenn null
@@ -399,6 +414,22 @@ namespace SoCManager
 
       Plugin.Settings.UsePedalModulation = cePwmMode.IsChecked ?? false;
       Plugin.Settings.PwmThrottleValue = int.Parse(teThrottlePwm.Text);
+
+      // V2.1 Deployment Settings (mit sicheren Grenzen)
+      Plugin.Settings.DryRun = ceDryRun.IsChecked ?? true;
+      Plugin.Settings.Gear1Deployment = ParsePercent(teGear1.Text, Plugin.Settings.Gear1Deployment);
+      Plugin.Settings.Gear2Deployment = ParsePercent(teGear2.Text, Plugin.Settings.Gear2Deployment);
+      Plugin.Settings.Gear3Deployment = ParsePercent(teGear3.Text, Plugin.Settings.Gear3Deployment);
+      Plugin.Settings.Gear4Deployment = ParsePercent(teGear4.Text, Plugin.Settings.Gear4Deployment);
+      Plugin.Settings.Gear5Deployment = ParsePercent(teGear5.Text, Plugin.Settings.Gear5Deployment);
+      Plugin.Settings.Gear6Deployment = ParsePercent(teGear6.Text, Plugin.Settings.Gear6Deployment);
+      Plugin.Settings.Gear7Deployment = ParsePercent(teGear7.Text, Plugin.Settings.Gear7Deployment);
+      Plugin.Settings.Gear8Deployment = ParsePercent(teGear8.Text, Plugin.Settings.Gear8Deployment);
+      Plugin.Settings.ShiftGuardEnabled = ceShiftGuard.IsChecked ?? true;
+      Plugin.Settings.ShiftGuardMs = ParseBoundedInt(teShiftGuardMs.Text, 0, 1000, Plugin.Settings.ShiftGuardMs);
+      Plugin.Settings.PwmCycleMs = ParseBoundedInt(tePwmCycleMs.Text, 20, 1000, Plugin.Settings.PwmCycleMs);
+      Plugin.Settings.StraightWeight = ParseBoundedDouble(teStraightWeight.Text, 0.1, 5.0, Plugin.Settings.StraightWeight);
+
       Plugin.Settings.DefaultMode = cbDefaultMode.SelectedItem as SocMode ?? new SocMode { Mode = 0, Name = "OFF", Value = 0 };
 
       Plugin.SaveCommonSettings("SocManager", Plugin.Settings);
@@ -450,6 +481,36 @@ namespace SoCManager
 
       teThrottlePwm.Visibility = senderCheckBox.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
       lcThrottleActivationPwm.Visibility = cePwmMode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void V2SettingChanged_Click(object sender, RoutedEventArgs e)
+    {
+      Tweaks();
+    }
+
+    private void V2SettingChanged_TextChanged(object sender, TextChangedEventArgs e)
+    {
+      Tweaks();
+    }
+
+    private int ParsePercent(string text, int fallback)
+    {
+      return ParseBoundedInt(text, 0, 100, fallback);
+    }
+
+    private int ParseBoundedInt(string text, int min, int max, int fallback)
+    {
+      if (!int.TryParse(text, out int value))
+        return fallback;
+      return Math.Max(min, Math.Min(max, value));
+    }
+
+    private double ParseBoundedDouble(string text, double min, double max, double fallback)
+    {
+      string normalized = (text ?? string.Empty).Replace(',', '.');
+      if (!double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
+        return fallback;
+      return Math.Max(min, Math.Min(max, value));
     }
 
     private void GridTracks_SelectionChanged(object sender, SelectionChangedEventArgs e)

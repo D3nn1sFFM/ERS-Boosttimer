@@ -96,7 +96,7 @@ namespace SoCManager
 
     private double boostbudget = 0;
     private double verbrauchLetzterFrame = 0;
-    private double straightweight = 2.2; // Optimiert auf Exponent 1.5 für progressive Verteilung
+    private double straightweight = 2.2; // V2.1: wird aus Settings.StraightWeight geladen
     private enum EnergyMode { charge, boost, balanced };
     private EnergyMode currentEnergyMode = EnergyMode.balanced;
 
@@ -129,6 +129,17 @@ namespace SoCManager
     // =========================================================================
     private double aktuellesEngineTorque = 0.0;
     private double maxEngineTorque = 0.0;
+
+    // =========================================================================
+    // V2.1 DEPLOYMENT / GANG / SHIFT-GUARD
+    // =========================================================================
+    private int currentGear = 0;
+    private int previousGear = 0;
+    private DateTime lastGearChangeUtc = DateTime.MinValue;
+    private bool shiftGuardActive = false;
+    private double requestedDeploymentPercent = 0.0;
+    private bool actualDeploymentCommand = false;
+    private double lastAppliedStraightWeight = -1.0;
 
     public void DataUpdate(PluginManager pluginManager, ref GameData data)
     {
@@ -227,6 +238,10 @@ namespace SoCManager
         aktuellesEngineTorque = (double)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.EngineTorque");
         maxEngineTorque = (double)pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.MaxEngineTorque");
 
+        // Gang robust aus SimHub lesen (je nach Datenquelle kann der Wert als Zahl oder Text kommen)
+        currentGear = ReadCurrentGear(pluginManager.GetPropertyValue("DataCorePlugin.GameData.NewData.Gear"));
+        UpdateShiftGuardState();
+
         double chargeFraction = Math.Round((double)pluginManager.GetPropertyValue("DataCorePlugin.GameRawData.CurrentPlayerTelemetry.mBatteryChargeFraction"),4);
 
         CheckInitialization(chargeFraction);
@@ -274,6 +289,13 @@ namespace SoCManager
       pluginManager.AttachDelegate("rF2 ERS learning", typeof(SoCManagerPlugin), () => learning);
       pluginManager.AttachDelegate("rF2 ERS boost budget", typeof(SoCManagerPlugin), () => boostbudget);
       pluginManager.AttachDelegate("rF2 ERS SocMode Text", typeof(SoCManagerPlugin), () => SocModeText);
+
+      // V2.1 Live-Werte für Dash/Deploy-Monitor
+      pluginManager.AttachDelegate("rF2 ERS Gear", typeof(SoCManagerPlugin), () => currentGear);
+      pluginManager.AttachDelegate("rF2 ERS Requested Deployment", typeof(SoCManagerPlugin), () => Math.Round(requestedDeploymentPercent, 1));
+      pluginManager.AttachDelegate("rF2 ERS ShiftGuard", typeof(SoCManagerPlugin), () => shiftGuardActive);
+      pluginManager.AttachDelegate("rF2 ERS DryRun", typeof(SoCManagerPlugin), () => Settings != null && Settings.DryRun);
+      pluginManager.AttachDelegate("rF2 ERS Deployment Command", typeof(SoCManagerPlugin), () => actualDeploymentCommand);
 
       // In deiner Init() Methode einfügen:
       this.AttachDelegate("ErwarteteRundenRekuperation", () => Math.Round(erwarteteRundenRekuperation, 2));
@@ -575,6 +597,19 @@ namespace SoCManager
     {
       bool darfBoosten = false;
 
+      // V2.1: Geradengewichtung ist nicht mehr fest im Code verdrahtet.
+      // Bei Änderungen im Settings-Fenster wird die Summe einmal neu aufgebaut.
+      double configuredStraightWeight = Settings != null ? Settings.StraightWeight : 2.2;
+      configuredStraightWeight = Math.Max(0.1, Math.Min(5.0, configuredStraightWeight));
+      if (Math.Abs(configuredStraightWeight - lastAppliedStraightWeight) > 0.0001)
+      {
+        straightweight = configuredStraightWeight;
+        gesamtGewichtErlaubterGeraden = sortierteGeraden
+          .Where(x => !x.Ignore)
+          .Sum(x => Math.Pow(x.Length, straightweight));
+        lastAppliedStraightWeight = configuredStraightWeight;
+      }
+
       // 1. Erwartete Rekuperation für die gesamte Runde ermitteln
       if (rekuperationsHistorie != null && rekuperationsHistorie.Count > 0)
       {
@@ -778,67 +813,155 @@ namespace SoCManager
       }
 
       // =========================================================================
-      // BOOST-AUSLÖSUNG (MODULIERT VS. KLASSISCH BINÄR)
+      // V2.1 BOOST-AUSLÖSUNG
+      // 1) bestehende Pedal-/Torque-Fill-Logik erzeugt einen Basis-Duty-Cycle
+      // 2) Ganglimit begrenzt diesen Duty-Cycle
+      // 3) ShiftGuard setzt ihn während des Gangwechsels kurz auf 0
+      // 4) ein EIN/AUS-State verhindert unnötige Up/Down-Befehle
       // =========================================================================
-      bool sollBoostenAnSein = false;
+      double basisDutyCycle = 0.0;
 
       if (darfBoosten)
       {
         if (Settings.UsePedalModulation)
         {
-          // ---------------------------------------------------------------------
-          // MODUS 1: PEDAL-MODULATION & TORQUE FILLING (UsePedalModulation = true)
-          // ---------------------------------------------------------------------
           if (pedalPosition >= 99.0)
           {
-            // Vollgas / Kickdown: 100% E-Motor Dauerleistung
-            sollBoostenAnSein = true;
+            basisDutyCycle = 1.0;
           }
           else if (pedalPosition >= Settings.PwmThrottleValue)
           {
-            // Teillast: Torque-Filling / Glättung berechnen
-            double taktungsFaktor = BerechneLinearisiertesTorqueFilling(
+            basisDutyCycle = BerechneLinearisiertesTorqueFilling(
                 pedalPosition,
                 aktuellesEngineTorque,
                 maxEngineTorque,
                 Settings.PwmThrottleValue
             );
-
-            // Übergabe des Faktors (Duty Cycle) an den PWM-Generator
-            sollBoostenAnSein = BerechnePwmAusDutyCycle(taktungsFaktor, 100);
           }
         }
-        else
+        else if (pedalPosition >= Settings.ThrottleValue)
         {
-          // ---------------------------------------------------------------------
-          // MODUS 2: KLASSISCHER BINÄRER BOOST (UsePedalModulation = false)
-          // ---------------------------------------------------------------------
-          if (pedalPosition >= Settings.ThrottleValue)
-          {
-            sollBoostenAnSein = true;
-          }
+          basisDutyCycle = 1.0;
         }
       }
-      else
-        sollBoostenAnSein = false;
 
-      // =========================================================================
-      // TASTEN-TRIGGERSYNCHRONISATION
-      // =========================================================================
-      if (sollBoostenAnSein && !letzterBefehlWarBoost)
-      {
-        letzterBefehlWarBoost = true;
-        TriggerMappingWechsel(Settings.IncrementButton, true);
-      }
-      else if (!sollBoostenAnSein)
+      double gearLimit = GetGearDeploymentFactor(currentGear);
+      double finalDutyCycle = basisDutyCycle * gearLimit;
+
+      if (shiftGuardActive)
+        finalDutyCycle = 0.0;
+
+      finalDutyCycle = Math.Max(0.0, Math.Min(1.0, finalDutyCycle));
+      requestedDeploymentPercent = finalDutyCycle * 100.0;
+
+      int pwmCycleMs = Settings != null ? Settings.PwmCycleMs : 100;
+      pwmCycleMs = Math.Max(20, Math.Min(1000, pwmCycleMs));
+      bool sollBoostenAnSein = BerechnePwmAusDutyCycle(finalDutyCycle, pwmCycleMs);
+
+      boosting = sollBoostenAnSein;
+
+      // DRY RUN: Berechnung und Live-Werte laufen weiter, aber es werden keine
+      // Tastendrücke an rFactor 2 gesendet. Der Command-State bleibt AUS, damit
+      // beim späteren Deaktivieren von Dry Run sauber ein Up-Befehl ausgelöst wird.
+      if (Settings != null && Settings.DryRun)
       {
         letzterBefehlWarBoost = false;
+        actualDeploymentCommand = false;
+        return;
+      }
+
+      // Saubere Zustandsmaschine: Nur bei einem echten Zustandswechsel senden.
+      if (sollBoostenAnSein && !letzterBefehlWarBoost)
+      {
+        TriggerMappingWechsel(Settings.IncrementButton, true);
+        letzterBefehlWarBoost = true;
+        actualDeploymentCommand = true;
+      }
+      else if (!sollBoostenAnSein && letzterBefehlWarBoost)
+      {
         TriggerMappingWechsel(Settings.DecrementButton, false);
+        letzterBefehlWarBoost = false;
+        actualDeploymentCommand = false;
       }
       else
       {
-        TriggerMappingWechsel(Settings.DecrementButton, false);
+        actualDeploymentCommand = letzterBefehlWarBoost;
       }
+    }
+
+    /// <summary>
+    /// Liest den Gang robust aus einem SimHub-Property-Wert.
+    /// N/R werden als 0 behandelt.
+    /// </summary>
+    private int ReadCurrentGear(object rawGear)
+    {
+      if (rawGear == null) return 0;
+
+      try
+      {
+        if (rawGear is int intGear) return intGear;
+        if (rawGear is long longGear) return (int)longGear;
+        if (rawGear is short shortGear) return shortGear;
+        if (rawGear is byte byteGear) return byteGear;
+
+        string text = rawGear.ToString().Trim();
+        if (string.Equals(text, "N", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(text, "R", StringComparison.OrdinalIgnoreCase))
+          return 0;
+
+        if (int.TryParse(text, out int parsed))
+          return parsed;
+      }
+      catch { }
+
+      return 0;
+    }
+
+    /// <summary>
+    /// Erkennt Gangwechsel und hält das Deployment für die konfigurierte Zeit zurück.
+    /// </summary>
+    private void UpdateShiftGuardState()
+    {
+      if (currentGear > 0 && previousGear > 0 && currentGear != previousGear)
+      {
+        lastGearChangeUtc = DateTime.UtcNow;
+      }
+
+      if (currentGear > 0)
+        previousGear = currentGear;
+
+      if (Settings == null || !Settings.ShiftGuardEnabled || Settings.ShiftGuardMs <= 0)
+      {
+        shiftGuardActive = false;
+        return;
+      }
+
+      shiftGuardActive = (DateTime.UtcNow - lastGearChangeUtc).TotalMilliseconds < Settings.ShiftGuardMs;
+    }
+
+    /// <summary>
+    /// Liefert das in SimHub einstellbare Deployment-Limit des aktuellen Gangs.
+    /// </summary>
+    private double GetGearDeploymentFactor(int gear)
+    {
+      if (Settings == null) return 1.0;
+
+      int percent;
+      switch (gear)
+      {
+        case 1: percent = Settings.Gear1Deployment; break;
+        case 2: percent = Settings.Gear2Deployment; break;
+        case 3: percent = Settings.Gear3Deployment; break;
+        case 4: percent = Settings.Gear4Deployment; break;
+        case 5: percent = Settings.Gear5Deployment; break;
+        case 6: percent = Settings.Gear6Deployment; break;
+        case 7: percent = Settings.Gear7Deployment; break;
+        case 8: percent = Settings.Gear8Deployment; break;
+        default: percent = 0; break;
+      }
+
+      percent = Math.Max(0, Math.Min(100, percent));
+      return percent / 100.0;
     }
 
     private void IncrementSoCMode(PluginManager pluginManager, string para)

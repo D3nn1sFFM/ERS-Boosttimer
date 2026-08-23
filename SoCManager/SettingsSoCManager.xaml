@@ -126,6 +126,74 @@
                     </Grid>
                 </Grid>
             </TabItem>
+
+            <TabItem x:Name="tpDeploymentV2" Header="V2 Deployment">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <Grid Background="Transparent" Margin="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="240"/>
+                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Foreground="White" FontSize="20" FontWeight="Bold" Margin="0,0,0,12"
+                                   Text="Deployment V2.1 – Ganglimit, ShiftGuard und Testmodus"/>
+
+                        <Label Grid.Row="1" Content="Dry Run (keine Tasten senden)" Foreground="White" FontSize="16"/>
+                        <CheckBox x:Name="ceDryRun" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Click="V2SettingChanged_Click"/>
+                        <TextBlock Grid.Row="1" Grid.Column="2" Foreground="#BBBBBB" VerticalAlignment="Center" Text="Für den ersten Test aktiviert lassen."/>
+
+                        <Label Grid.Row="2" Content="Gang 1 Deployment %" Foreground="White"/>
+                        <TextBox x:Name="teGear1" Grid.Row="2" Grid.Column="1" Width="80" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="V2SettingChanged_TextChanged"/>
+                        <Label Grid.Row="3" Content="Gang 2 Deployment %" Foreground="White"/>
+                        <TextBox x:Name="teGear2" Grid.Row="3" Grid.Column="1" Width="80" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="V2SettingChanged_TextChanged"/>
+                        <Label Grid.Row="4" Content="Gang 3 Deployment %" Foreground="White"/>
+                        <TextBox x:Name="teGear3" Grid.Row="4" Grid.Column="1" Width="80" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="V2SettingChanged_TextChanged"/>
+                        <Label Grid.Row="5" Content="Gang 4 Deployment %" Foreground="White"/>
+                        <TextBox x:Name="teGear4" Grid.Row="5" Grid.Column="1" Width="80" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="V2SettingChanged_TextChanged"/>
+                        <Label Grid.Row="6" Content="Gang 5 Deployment %" Foreground="White"/>
+                        <TextBox x:Name="teGear5" Grid.Row="6" Grid.Column="1" Width="80" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="V2SettingChanged_TextChanged"/>
+                        <Label Grid.Row="7" Content="Gang 6 Deployment %" Foreground="White"/>
+                        <TextBox x:Name="teGear6" Grid.Row="7" Grid.Column="1" Width="80" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="V2SettingChanged_TextChanged"/>
+                        <Label Grid.Row="8" Content="Gang 7 Deployment %" Foreground="White"/>
+                        <TextBox x:Name="teGear7" Grid.Row="8" Grid.Column="1" Width="80" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="V2SettingChanged_TextChanged"/>
+                        <Label Grid.Row="9" Content="Gang 8 Deployment %" Foreground="White"/>
+                        <TextBox x:Name="teGear8" Grid.Row="9" Grid.Column="1" Width="80" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="V2SettingChanged_TextChanged"/>
+
+                        <Label Grid.Row="10" Content="ShiftGuard" Foreground="White" FontSize="16"/>
+                        <CheckBox x:Name="ceShiftGuard" Grid.Row="10" Grid.Column="1" VerticalAlignment="Center" Click="V2SettingChanged_Click"/>
+
+                        <Label Grid.Row="11" Content="ShiftGuard Dauer ms" Foreground="White"/>
+                        <TextBox x:Name="teShiftGuardMs" Grid.Row="11" Grid.Column="1" Width="80" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="V2SettingChanged_TextChanged"/>
+                        <TextBlock Grid.Row="11" Grid.Column="2" Foreground="#BBBBBB" VerticalAlignment="Center" Text="Startwert: 120 ms"/>
+
+                        <Label Grid.Row="12" Content="PWM Zyklus ms" Foreground="White"/>
+                        <TextBox x:Name="tePwmCycleMs" Grid.Row="12" Grid.Column="1" Width="80" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="V2SettingChanged_TextChanged"/>
+                        <TextBlock Grid.Row="12" Grid.Column="2" Foreground="#BBBBBB" VerticalAlignment="Center" Text="20–1000 ms, Startwert: 100 ms"/>
+
+                        <Label Grid.Row="13" Content="Geraden-Gewichtung" Foreground="White"/>
+                        <TextBox x:Name="teStraightWeight" Grid.Row="13" Grid.Column="1" Width="80" HorizontalAlignment="Left" TextAlignment="Center" TextChanged="V2SettingChanged_TextChanged"/>
+                        <TextBlock Grid.Row="13" Grid.Column="2" Foreground="#BBBBBB" VerticalAlignment="Center" Text="Bisheriger Wert: 2,2. Kleiner = gleichmäßiger, größer = lange Geraden wichtiger." TextWrapping="Wrap"/>
+                    </Grid>
+                </ScrollViewer>
+            </TabItem>
+
         </TabControl>
 
         <!-- Untere Zeile für Haupt-Buttons -->
