@@ -825,7 +825,7 @@ namespace SoCManager
       // =========================================================================
       // TASTEN-TRIGGERSYNCHRONISATION
       // =========================================================================
-      if (sollBoostenAnSein && !letzterBefehlWarBoost)
+      if (sollBoostenAnSein)
       {
         letzterBefehlWarBoost = true;
         TriggerMappingWechsel(Settings.IncrementButton, true);
