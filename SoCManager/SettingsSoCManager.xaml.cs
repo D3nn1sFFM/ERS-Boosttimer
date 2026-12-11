@@ -1,20 +1,25 @@
-﻿using Newtonsoft.Json;
-using Ownskit.Utils;
-using SharedClasses;
-using SharpDX.DirectInput;
-using SimHub.Plugins;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using Microsoft.Win32;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Ownskit.Utils;
+using SharedClasses;
+using SharpDX.DirectInput;
+using SimHub.Plugins;
 using static System.Net.Mime.MediaTypeNames;
 
 namespace SoCManager
@@ -27,6 +32,14 @@ namespace SoCManager
     public SoCManagerPlugin Plugin { get; }
     private Task controllerTask;
 
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern int GetKeyNameText(int lParam, StringBuilder lpString, int nSize);
+    // Windows API Funktionen importieren
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern short VkKeyScan(char ch);
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKey(uint uCode, uint uMapType);
     private System.Windows.Input.Key IncrementKeyCode { get; set; }
     private System.Windows.Input.Key DecrementKeyCode { get; set; }
 
@@ -35,12 +48,15 @@ namespace SoCManager
     private string SocModeDecrementDevice { get; set; }
     private int SocModeDecrement { get; set; }
 
+    private System.Windows.Input.Key P2PKey { get; set; } 
+
     private RawKeyEventHandler KeyEvent;
 
     private KeyboardListener Listener;
 
     private bool escape = false;
 
+    private JObject controllerSettings;
     private Button activeButton = null;
 
     private DeviceManager deviceManager = new DeviceManager();
@@ -80,6 +96,8 @@ namespace SoCManager
 
     private void LoadSettings()
     {
+      controllerSettings = GetRFactorControllerSettigs();
+
       IncrementKeyCode = Plugin.Settings.IncrementButton;
       btnIncrement.Content = IncrementKeyCode.ToString();
       DecrementKeyCode = Plugin.Settings.DecrementButton;
@@ -91,6 +109,8 @@ namespace SoCManager
       SocModeDecrement = Plugin.Settings.SocModeDecremet ?? 0;
       btnDecrementSoc.Content = $"Button: {SocModeDecrementDevice} - {SocModeDecrement}";
 
+      ceCoastMode.IsChecked = Plugin.Settings.CoastMode;
+
       ceActive.IsChecked = Plugin.Settings.Enabled;
       teThrottle.Text = Plugin.Settings.ThrottleValue.ToString();
 
@@ -99,6 +119,10 @@ namespace SoCManager
 
       teThrottlePwm.Visibility = cePwmMode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
       lcThrottleActivationPwm.Visibility = cePwmMode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+
+
+      SetButtonText(btnP2PKey, controllerSettings, "Control - Activate Push 2 Pass");
+
 
       var targetModeValue = Plugin.Settings.DefaultMode != null
       ? Plugin.Settings.DefaultMode.Mode
@@ -289,6 +313,43 @@ namespace SoCManager
     {
       var button = sender as Button;
       activeButton = button;
+
+      button.Content = "Press Key (Esc to cancel)";
+      button.IsEnabled = false;
+
+      // Verwende das WPF PreviewKeyDown Event (fängt die Taste IMMER ab, auch im Fokus)
+      this.PreviewKeyDown -= OnWpfPreviewKeyDown;
+      this.PreviewKeyDown += OnWpfPreviewKeyDown;
+    }
+
+    private void BtnDecrement_Click(object sender, RoutedEventArgs e)
+    {
+      var button = sender as Button;
+      activeButton = button;
+
+      button.Content = "Press Key (Esc to cancel)";
+      button.IsEnabled = false;
+
+      this.PreviewKeyDown -= OnWpfPreviewKeyDown;
+      this.PreviewKeyDown += OnWpfPreviewKeyDown;
+    }
+
+    private void BtnP2PKey_Click(object sender, RoutedEventArgs e)
+    {
+      var button = sender as Button;
+      activeButton = button;
+
+      button.Content = "Press Key (Esc to cancel)";
+      button.IsEnabled = false;
+
+      this.PreviewKeyDown -= OnWpfPreviewKeyDown;
+      this.PreviewKeyDown += OnWpfPreviewKeyDown;
+    }
+
+    /*private void BtnIncrement_Click(object sender, RoutedEventArgs e)
+    {
+      var button = sender as Button;
+      activeButton = button;
       Listener = new KeyboardListener();
       KeyEvent = new RawKeyEventHandler(BoostKeyMap);
 
@@ -309,6 +370,19 @@ namespace SoCManager
       button.Content = "Press Key (Esc to cancel)";
       button.IsEnabled = false;
     }
+
+    private void BtnP2PKey_Click(object sender, RoutedEventArgs e)
+    {
+      /*var button = sender as Button;
+      activeButton = button;
+      Listener = new KeyboardListener();
+      KeyEvent = new RawKeyEventHandler(BoostKeyMap);
+
+      Listener.KeyDown += KeyEvent;
+
+      button.Content = "Press Key (Esc to cancel)";
+      button.IsEnabled = false;
+    }*/
 
     private void BtnIncrementSoc_Click(object sender, RoutedEventArgs e)
     {
@@ -335,7 +409,7 @@ namespace SoCManager
       Listener.KeyDown -= KeyEvent;
       Listener.Dispose();
 
-      //Cancel
+      //Can1cel
       if (args.Key == System.Windows.Input.Key.Escape)
       {
         if (button.Name == "btnIncrement")
@@ -343,6 +417,9 @@ namespace SoCManager
 
         else if (button.Name == "btnDecrement")
           SetBoostKeyButton(DecrementKeyCode, DecrementKeyCode, button);
+
+        else if (button.Name == "btnP2PKey")
+          SetBoostKeyButton(args.Key, P2PKey, button);
       }
       else
       {
@@ -351,6 +428,52 @@ namespace SoCManager
 
         else if (button.Name == "btnDecrement")
           DecrementKeyCode = SetBoostKeyButton(args.Key, DecrementKeyCode, button);
+
+        else if (button.Name == "btnP2PKey")
+          P2PKey = SetBoostKeyButton(args.Key, P2PKey, button);
+
+        Tweaks();
+      }
+    }
+
+    private void OnWpfPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+      // Event abmelden, damit nur EIN Tastendruck erfasst wird
+      this.PreviewKeyDown -= OnWpfPreviewKeyDown;
+
+      // Verhindert, dass WPF die Taste (z.B. Space oder Tab) weiter an das UI verarbeitet
+      e.Handled = true;
+
+      var button = activeButton;
+      if (button == null) return;
+
+      button.IsEnabled = true;
+
+      // Escape-Abbruch
+      if (e.Key == System.Windows.Input.Key.Escape)
+      {
+        if (button.Name == "btnIncrement")
+          SetBoostKeyButton(IncrementKeyCode, IncrementKeyCode, button);
+
+        else if (button.Name == "btnDecrement")
+          SetBoostKeyButton(DecrementKeyCode, DecrementKeyCode, button);
+
+        else if (button.Name == "btnP2PKey")
+          SetBoostKeyButton(P2PKey, P2PKey, button);
+      }
+      else
+      {
+        // System-Key auflösen (falls Alt/Sondertasten gedrückt werden)
+        System.Windows.Input.Key realKey = (e.Key == System.Windows.Input.Key.System) ? e.SystemKey : e.Key;
+
+        if (button.Name == "btnIncrement")
+          IncrementKeyCode = SetBoostKeyButton(realKey, IncrementKeyCode, button);
+
+        else if (button.Name == "btnDecrement")
+          DecrementKeyCode = SetBoostKeyButton(realKey, DecrementKeyCode, button);
+
+        else if (button.Name == "btnP2PKey")
+          P2PKey = SetBoostKeyButton(realKey, P2PKey, button);
 
         Tweaks();
       }
@@ -400,8 +523,11 @@ namespace SoCManager
       Plugin.Settings.UsePedalModulation = cePwmMode.IsChecked ?? false;
       Plugin.Settings.PwmThrottleValue = int.Parse(teThrottlePwm.Text);
       Plugin.Settings.DefaultMode = cbDefaultMode.SelectedItem as SocMode ?? new SocMode { Mode = 0, Name = "OFF", Value = 0 };
+      Plugin.Settings.CoastMode = ceCoastMode.IsChecked ?? false;
 
       Plugin.SaveCommonSettings("SocManager", Plugin.Settings);
+
+      StoreRFactor2Settings(controllerSettings, "Control - Activate Push 2 Pass", GetDirectInputCode(P2PKey.ToString()), GetControllerJSONPath());
 
       BtnApply.Content = "Applied";
       BtnApply.IsEnabled = false;
@@ -839,6 +965,217 @@ namespace SoCManager
 
       return false;
     }
+
+    private void BtnBoost_Click(object sender, RoutedEventArgs e)
+    {
+      ReadInput(btnBoost);
+    }
+
+    
+
+    private JObject GetRFactorControllerSettigs()
+    {
+      try
+      {
+        string jsonText = File.ReadAllText(GetControllerJSONPath());
+        return JObject.Parse(jsonText);
+      }
+      catch (Exception ex)
+      {
+        SimHub.Logging.Current.Error(ex);
+      }
+      return null;
+    }
+
+    private string GetControllerJSONPath()
+    {
+      var rfactorPath = GetRFactor2Path();
+
+      return Path.Combine(rfactorPath, "UserData", "player", "Controller.JSON");
+    }
+
+    public string GetRFactor2Path()
+    {
+      // 1. Pfad zu Steam aus der Registry auslesen
+      string steamPath = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
+
+      if (string.IsNullOrEmpty(steamPath))
+        return null;
+
+      // Standard-Pfad prüfen (falls auf C:\ installiert)
+      string defaultPath = Path.Combine(steamPath, "steamapps", "common", "rFactor 2");
+      if (Directory.Exists(defaultPath))
+        return defaultPath;
+
+      // 2. Falls auf einer anderen Festplatte/Bibliothek installiert: libraryfolders.vdf durchsuchen
+      string vdfPath = Path.Combine(steamPath, "steamapps", "libraryfolders.vdf");
+      if (File.Exists(vdfPath))
+      {
+        string currentPath = null;
+        foreach (string line in File.ReadAllLines(vdfPath))
+        {
+          if (line.Contains("\"path\""))
+          {
+            currentPath = line.Split('"')[3].Replace(@"\\", @"\");
+          }
+          if (line.Contains("\"365960\"") && currentPath != null)
+          {
+            string candidate = Path.Combine(currentPath, "steamapps", "common", "rFactor 2");
+            if (Directory.Exists(candidate))
+              return candidate;
+          }
+        }
+      }
+
+      return null;
+    }
+
+    public void StoreRFactor2Settings(JObject settings,string key,int newkey,string filePath)
+    {
+      if (settings["Input"] is JObject inputSection)
+      // Erstellt ein neues JArray [0, 18]
+        inputSection[key] = new JArray(0, newkey);
+      // 3. Datei formatiert zurückschreiben
+      string updatedJson = settings.ToString(Formatting.Indented);
+      File.WriteAllText(filePath, updatedJson);
+    }
+
+    public static string GetKeyName(int directInputCode)
+    {
+      // 89 oder 0 ist in rFactor 2 "Nicht belegt"
+      if (directInputCode == 89 || directInputCode == 0)
+        return "Nicht belegt";
+
+      // DirectInput Scan Code in den lParam für GetKeyNameText umwandeln
+      // Bit 16-23: Scan Code
+      // Bit 24: Extended-Key-Flag (für Pfeiltasten, Numpad, Enter etc.)
+      int scanCode = directInputCode & 0x7F; // Basis-ScanCode isolieren
+      bool isExtended = directInputCode > 0x7F || directInputCode == 0x9D || directInputCode == 0xB8;
+
+      int lParam = scanCode << 16;
+      if (isExtended)
+      {
+        lParam |= (1 << 24); // Extended Bit setzen
+      }
+
+      StringBuilder sb = new StringBuilder(256);
+      int result = GetKeyNameText(lParam, sb, sb.Capacity);
+
+      if (result > 0)
+      {
+        return sb.ToString();
+      }
+
+      return $"Code {directInputCode}"; // Fallback, falls die Taste nicht aufgelöst werden kann
+    }
+
+    private void SetButtonText(Button button, JObject controllerSettings, string key)
+    {
+      if (controllerSettings["Input"] is JObject inputSection)
+      {
+        var p2pKey = inputSection[key];
+        if (p2pKey is JArray array && array.Count > 1)
+        {
+          // Wert per Index auslesen und in int umwandeln
+          int scanCode = array[1].Value<int>();
+          int deviceId = array[0].Value<int>();
+
+          if (deviceId == 0)
+            button.Content = GetKeyName(scanCode);
+        }
+      }
+    }
+
+    public static int GetDirectInputCode(string keyName)
+    {
+      if (string.IsNullOrWhiteSpace(keyName) || keyName.Equals("Nicht belegt", StringComparison.OrdinalIgnoreCase))
+      {
+        return 89; // Standard für unbelegt in rFactor 2
+      }
+
+      // 1. Sonder- und Steuertasten prüfen
+      int specialCode = GetSpecialKeyScanCode(keyName);
+      if (specialCode != -1)
+      {
+        return specialCode;
+      }
+
+      // 2. Einzeltasten (Buchstaben, Zahlen)
+      if (keyName.Length == 1)
+      {
+        char c = keyName[0];
+        short vkState = VkKeyScan(c);
+        uint vk = (uint)(vkState & 0xFF);
+
+        if (vk != 0xFF)
+        {
+          uint scanCode = MapVirtualKey(vk, 0); // MAPVK_VK_TO_VSC
+          if (scanCode != 0)
+          {
+            return (int)scanCode;
+          }
+        }
+      }
+
+      return 89; // Fallback
+    }
+
+    private static int GetSpecialKeyScanCode(string keyName)
+    {
+      string normalized = keyName.Trim().ToLower();
+
+      switch (normalized)
+      {
+        case "nach-oben":
+        case "up":
+        case "pfeil oben":
+          return 200;
+
+        case "nach-unten":
+        case "down":
+        case "pfeil unten":
+          return 208;
+
+        case "nach-links":
+        case "left":
+        case "pfeil links":
+          return 203;
+
+        case "nach-rechts":
+        case "right":
+        case "pfeil rechts":
+          return 205;
+
+        case "eingabe":
+        case "enter":
+        case "return":
+          return 28;
+
+        case "leertaste":
+        case "space":
+          return 57;
+
+        case "tab":
+        case "tabulator":
+          return 15;
+
+        case "f1": return 59;
+        case "f2": return 60;
+        case "f3": return 61;
+        case "f4": return 62;
+        case "f5": return 63;
+        case "f6": return 64;
+        case "f7": return 65;
+        case "f8": return 66;
+        case "f9": return 67;
+        case "f10": return 68;
+        case "f11": return 87;
+        case "f12": return 88;
+
+        default:
+          return -1;
+      }
+    }
+    
   }
-  
 }
